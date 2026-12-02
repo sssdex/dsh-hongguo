@@ -21,7 +21,7 @@ dsh plugin add github:sssdex/dsh-hongguo
 
 插件默认在右侧边栏出现 `摸鱼短剧` 标签页，左侧栏底部也有一个 `短剧` 按钮。配置项写在 `cordis.patch.yml` 的 `hongguo` 行里（见[配置](#配置)）。
 
-本插件已提交 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 索引；合并后可以直接在 DSH 插件市场（dsh-market）里搜 `dsh-hongguo` 安装。
+本插件正在提交 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 索引（该列表要求仓库创建满 1 天）；收录之后就能在 DSH 插件市场（dsh-market）里搜 `dsh-hongguo` 直接安装。
 
 ## 截图
 
