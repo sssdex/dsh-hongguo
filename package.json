@@ -1,0 +1,60 @@
+{
+  "name": "dsh-hongguo",
+  "version": "1.2.4-local.account.2",
+  "private": true,
+  "type": "module",
+  "description": "摸鱼短剧：右侧边栏短剧播放器，等待 Agent 时提示调出（基于 openhongguo），带弹幕、账号登录与云端收藏",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sssdex/dsh-hongguo.git"
+  },
+  "homepage": "https://github.com/sssdex/dsh-hongguo",
+  "bugs": {
+    "url": "https://github.com/sssdex/dsh-hongguo/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "hongguo",
+    "short-drama",
+    "danmaku"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./vendor/*": "./vendor/*",
+    "./standalone/*": "./standalone/*",
+    "./sdk/*": "./sdk/*"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "vendor/",
+    "standalone/",
+    "sdk/",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

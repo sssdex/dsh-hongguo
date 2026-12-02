@@ -1,0 +1,17 @@
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+
+# 本地备份与调试产物（含 wasm 的历史构建）
+*.bak
+*.bak-*
+*.orig
+*.rej
+sdk/openhongguo.0.4.0.bak-*/
+sdk/openhongguo.UPSTREAM-0.2.0.bak/
+
+# 运行期数据（设备档案 / 登录态 / 解密缓存）绝不能入库
+anonymous.json
+account.json
+media/

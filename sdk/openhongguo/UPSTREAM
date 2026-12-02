@@ -1,0 +1,39 @@
+LOCAL BUILD: openhongguo main @ cac5dbc ("release: v0.4.1", 2026-11-24), built 2026-11-26.
+Built from D:\DeepSeek-Workspace\openhongguo-build with the repo's own
+bindings/node/scripts/build.mjs, Go 1.27.4 (D:\Programs\go), GOPROXY=https://goproxy.cn,direct.
+
+Why: since 2026-11-23 the service answers playback requests that lack the x-medusa
+header with an empty 200 body. SignPlaybackPOST unconditionally did
+`delete(headers, "x-medusa")`, so every resolvePlayback failed with
+ANONYMOUS_LIMITED ("anonymous response was empty") -- on 0.4.0, on npm's 0.4.1,
+and even with a freshly registered device. Lists, search and episode metadata were
+unaffected, which is why only playback broke.
+
+Patch: exactly the change from upstream PR #25 (still unmerged):
+  internal/protocol/sign/playback.go      - dropped `delete(headers, "x-medusa")`
+  internal/protocol/sign/playback_test.go - assertion flipped to "must carry"
+Nothing else was touched: device layout, signRequest and all other signing logic are
+byte-identical to cac5dbc. `go test ./internal/protocol/... ./sdk/...` passes.
+
+Only dist/openhongguo.wasm and dist/wasm_exec.js were replaced in the installed copy.
+index.js / index.d.ts / types.d.ts were verified byte-identical to the shipped 0.4.0
+glue, so they were left as-is.
+
+Rollback: sdk/openhongguo.0.4.0.bak-20261126-211401 is the complete pre-swap SDK.
+
+Rebuild when upstream merges PR #25 and publishes: prefer the official npm package and
+drop this local build. Do not hand-edit dist/openhongguo.wasm.
+
+LOCAL ACCOUNT PATCH (2026-12-02, dsh-hongguo 1.2.3-local.account.1):
+Added sdk/account.go (SMS login, profile, video-shelf favorites, setFavorite),
+dispatch methods accountSendCode/accountVerifyCode/accountProfile/accountFavorites/
+accountHistory/accountSetFavorite/accountLogout, and Node Client wrappers. Rebuilt
+with the same Go 1.27.4 + bindings/node/scripts/build.mjs; dist/openhongguo.wasm
+is now 8,906,646 bytes (v1.2.4-local.account.2 adds AccountHistory). Endpoints:
+passport security.snssdk.com (send_code, sms_login*), account API
+api5-normal-sinfonlinea.fqnovel.com (/reading/user/info/v1/, /reading/bookapi/
+bookshelf/video/{list,info,update}/v1/, /reading/bookapi/multi-detail/v1/,
+/reading/bookapi/read_progress/list/v1/, /reading/bookapi/read_history/list/v1/).
+Protocol shapes ported from the local Android app's com.hongguo.account.protocol
+(GPL-3.0 reference only; the Go implementation is original and stays Apache-2.0).
+Old dist backups: dist/openhongguo.wasm.bak-account-20261202-133648
