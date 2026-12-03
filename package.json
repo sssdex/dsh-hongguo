@@ -1,6 +1,6 @@
 {
   "name": "dsh-hongguo",
-  "version": "1.2.5-local.feed.1",
+  "version": "1.2.5-local.feed.2",
   "private": true,
   "type": "module",
   "description": "摸鱼短剧：右侧边栏短剧播放器，等待 Agent 时提示调出（基于 openhongguo），带弹幕、账号登录与云端收藏",

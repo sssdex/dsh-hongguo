@@ -974,12 +974,16 @@ export function apply(ctx, config = {}) {
     return typeof page?.cursor === 'string' ? page.cursor : ''
   }
 
-  /** The list the page shows: only full twelve-card rows until the source ends. */
+  /**
+   * The list the page shows: full twelve-card rows, plus the one the client
+   * removes from its grid because it is already featured at the top. Without
+   * that extra row a trimmed batch would leave the last grid slot empty.
+   */
   function feedView() {
     const rows = [...feedPool.values()].filter((row) => row.cover)
     if (feedDone) return rows
-    const full = Math.floor(rows.length / 12) * 12
-    return full >= 12 ? rows.slice(0, full) : rows
+    const full = Math.floor((rows.length - 1) / 12) * 12 + 1
+    return full >= 13 ? rows.slice(0, full) : rows
   }
 
   /**

@@ -439,6 +439,7 @@ window.__ModuleLoader__.load({
 .hg-fs:hover,.hg-fs:focus-visible{opacity:1;background:rgba(0,0,0,.62);outline:none;}
 .hg-stage:fullscreen .hg-fs{bottom:64px;right:14px;opacity:.55;}
 .hg-stage:fullscreen .hg-fs:hover{opacity:1;}
+.hg-stage.chrome-idle .hg-fs{opacity:0;pointer-events:none;}
 .hg-dm-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .hg-dm-toggle{appearance:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:999px;padding:5px 10px;font:inherit;font-size:11px;line-height:1;cursor:pointer;}
 .hg-dm-toggle.on{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-brand-primary);}
@@ -1970,6 +1971,10 @@ window.__ModuleLoader__.load({
       const volumeTimer = React.useRef(undefined)
       const [progress] = useShared('progress')
       const [playing] = useShared('playing')
+      // The stage's own fullscreen button fades out while the picture plays,
+      // like the native controls, and returns on any pointer motion.
+      const [chromeOn, setChromeOn] = React.useState(true)
+      const chromeTimer = React.useRef(undefined)
       const [rate, setRate] = useShared('rate')
       const [showHistory, setShowHistory] = React.useState(false)
       /** Which page of twelve the list shows; "换一批" steps through them. */
@@ -2330,6 +2335,36 @@ window.__ModuleLoader__.load({
         return () => node.removeEventListener('wheel', onWheel)
         // The stage only exists once a source is ready, so re-run when it appears.
       }, [activeSource])
+
+      // Hide the stage's fullscreen affordance while the episode plays and no
+      // pointer moves; a paused picture keeps it (the native controls do too).
+      React.useEffect(() => {
+        const node = stageRef.current
+        clearTimeout(chromeTimer.current)
+        if (!node || !activeSource || !playing) {
+          setChromeOn(true)
+          return undefined
+        }
+        const wake = () => {
+          setChromeOn(true)
+          clearTimeout(chromeTimer.current)
+          chromeTimer.current = setTimeout(() => setChromeOn(false), 2200)
+        }
+        const sleep = () => {
+          clearTimeout(chromeTimer.current)
+          setChromeOn(false)
+        }
+        wake()
+        node.addEventListener('pointermove', wake)
+        node.addEventListener('pointerdown', wake)
+        node.addEventListener('pointerleave', sleep)
+        return () => {
+          clearTimeout(chromeTimer.current)
+          node.removeEventListener('pointermove', wake)
+          node.removeEventListener('pointerdown', wake)
+          node.removeEventListener('pointerleave', sleep)
+        }
+      }, [activeSource, playing])
 
 
 
@@ -3034,7 +3069,7 @@ window.__ModuleLoader__.load({
         const stage = h(
           'div',
           {
-            className: 'hg-stage' + (aspect > 1 ? ' landscape' : ''),
+            className: 'hg-stage' + (aspect > 1 ? ' landscape' : '') + (chromeOn ? '' : ' chrome-idle'),
             ref: stageRef,
             style: { aspectRatio: String(aspect), '--hg-aspect': String(aspect) },
           },
