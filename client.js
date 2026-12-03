@@ -19,6 +19,8 @@ window.__ModuleLoader__.load({
     const NS = 'hongguo'
     /** Playback rates offered in the player's speed picker. */
     const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2]
+    /** The three short-drama genres the category listing exposes. */
+    const GENRE_TABS = new Set(['short_play', 'comic_series', 'ai_series'])
 
     const zh = {
       'tab.title': '摸鱼短剧',
@@ -128,6 +130,29 @@ window.__ModuleLoader__.load({
       'danmaku.effects': '白字,黑边,阴影',
       'danmaku.density': '密度',
       'danmaku.densities': '稀疏,标准',
+      'browse.recommend': '推荐',
+      'browse.rank': '热播',
+      'browse.live': '真人剧',
+      'browse.comic': '漫剧',
+      'browse.ai': 'AI 剧',
+      'browse.all': '全部',
+      'browse.theme': '题材',
+      'browse.filters': '筛选',
+      'browse.filtersDone': '收起筛选',
+      'browse.more': '加载更多',
+      'browse.noMore': '没有更多了',
+      'browse.empty': '这个分类下暂时没有剧集',
+      'browse.partial': '部分榜单没加载完，重新加载试试',
+      'browse.content': '类型',
+      'browse.board': '榜单',
+      'browse.rankMark': 'No.{n}',
+      'browse.row.category_dim_theme': '题材',
+      'browse.row.category_dim_role': '设定',
+      'browse.row.category_dim_epoch': '背景',
+      'browse.row.sort': '排序',
+      'browse.row.gender': '受众',
+      'browse.row.online_time': '上线时间',
+      'browse.row.creation_status': '状态',
     }
     const en = {
       'tab.title': 'Drama Break',
@@ -237,6 +262,29 @@ window.__ModuleLoader__.load({
       'danmaku.effects': 'Plain,Outline,Shadow',
       'danmaku.density': 'Density',
       'danmaku.densities': 'Sparse,Normal',
+      'browse.recommend': 'For you',
+      'browse.rank': 'Charts',
+      'browse.live': 'Live action',
+      'browse.comic': 'Comic drama',
+      'browse.ai': 'AI drama',
+      'browse.all': 'All',
+      'browse.theme': 'Genre',
+      'browse.filters': 'Filters',
+      'browse.filtersDone': 'Hide filters',
+      'browse.more': 'Load more',
+      'browse.noMore': 'No more',
+      'browse.empty': 'Nothing in this category yet',
+      'browse.partial': 'Part of the chart failed to load. Reload to try again.',
+      'browse.content': 'Type',
+      'browse.board': 'Board',
+      'browse.rankMark': 'No.{n}',
+      'browse.row.category_dim_theme': 'Genre',
+      'browse.row.category_dim_role': 'Setting',
+      'browse.row.category_dim_epoch': 'Era',
+      'browse.row.sort': 'Sort',
+      'browse.row.gender': 'Audience',
+      'browse.row.online_time': 'Online',
+      'browse.row.creation_status': 'Status',
     }
 
     const CSS = `
@@ -310,6 +358,23 @@ window.__ModuleLoader__.load({
 .hg-pills{display:flex;gap:6px;flex-wrap:wrap;}
 .hg-pill{appearance:none;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:999px;padding:4px 9px;font:inherit;font-size:11px;cursor:pointer;}
 .hg-pill[aria-pressed="true"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);}
+.hg-browse{display:flex;flex-direction:column;gap:6px;margin-bottom:10px;}
+.hg-btabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none;}
+.hg-btabs::-webkit-scrollbar{display:none;}
+.hg-btab{appearance:none;flex:none;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap;}
+.hg-btab:hover{background:var(--dsw-alias-bg-layer-2);}
+.hg-btab[data-active="1"]{background:var(--dsw-alias-label-primary);border-color:transparent;color:var(--dsw-alias-bg-base);font-weight:600;}
+.hg-bchips{display:flex;align-items:center;align-content:flex-start;gap:6px;flex-wrap:wrap;padding-bottom:2px;}
+.hg-bchips.tall{align-items:flex-start;max-height:86px;overflow-y:auto;padding-right:2px;}
+.hg-blabel{flex:none;font-size:11px;color:var(--dsw-alias-label-secondary);}
+.hg-bchip{appearance:none;flex:none;border:1px solid transparent;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:999px;padding:4px 9px;font:inherit;font-size:11px;line-height:1.2;cursor:pointer;white-space:nowrap;margin:0;}
+.hg-bchip:hover{background:var(--dsw-alias-bg-layer-2);}
+.hg-bchip[data-active="1"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);background:transparent;}
+.hg-bfilter{flex:none;margin-left:0;appearance:none;border:1px solid var(--dsw-alias-border-l1);background:none;color:var(--dsw-alias-label-secondary);border-radius:999px;padding:4px 9px;font:inherit;font-size:11px;cursor:pointer;}
+.hg-bfilter[data-active="1"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);}
+.hg-brank{position:absolute;left:4px;top:4px;background:rgba(0,0,0,.62);color:#fff;font-size:10px;line-height:1;padding:3px 5px;border-radius:5px;font-variant-numeric:tabular-nums;}
+.hg-bmore{display:flex;justify-content:center;margin-top:14px;}
+.hg-bmorecol{display:flex;flex-direction:column;align-items:center;gap:6px;}
 .hg-episodes{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px;max-height:200px;overflow:auto;padding-right:2px;}
 .hg-ep{appearance:none;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-radius:7px;padding:7px 0;font:inherit;font-size:12px;cursor:pointer;font-variant-numeric:tabular-nums;}
 .hg-ep[aria-current="true"]{background:var(--dsw-alias-brand-primary);border-color:transparent;color:#fff;}
@@ -1979,6 +2044,28 @@ window.__ModuleLoader__.load({
       const [showHistory, setShowHistory] = React.useState(false)
       /** Which page of twelve the list shows; "换一批" steps through them. */
       const [page, setPage] = React.useState(0)
+      // ---- 分类 / 热播榜 ----
+      // `feed` 是原来的推荐流；其余 tab 走 Host 的 /rank 与 /browse。选择只属于
+      // 这个面板实例，切会话不打扰另一个标签页。
+      const [browseTab, setBrowseTab] = React.useState('feed')
+      const [rankContent, setRankContent] = React.useState('all')
+      // The strip is called 热播, so open on the hot board rather than the
+      // server's default recommendation board (which is short and finite).
+      const [rankBoard, setRankBoard] = React.useState('ranklist_hot_play_sc')
+      const [rankContents, setRankContents] = React.useState([])
+      const [themeChoice, setThemeChoice] = React.useState('')
+      const [filterChoice, setFilterChoice] = React.useState({})
+      const [showFilters, setShowFilters] = React.useState(false)
+      const [filterPanel, setFilterPanel] = React.useState({ status: 'idle', genre: '', rows: [] })
+      const [browse, setBrowse] = React.useState({ status: 'idle', items: [], cursor: '', hasMore: false, loadingMore: false, error: undefined, partial: false })
+      const [browseRetry, setBrowseRetry] = React.useState(0)
+      const panelCache = React.useRef({})
+      /** Bumped for every first-page request; late load-more replies from an older one are dropped. */
+      const browseGen = React.useRef(0)
+      /** The tab/board/filters a pending "load more" belongs to. */
+      const browseView = React.useRef({ tab: 'feed', content: 'all', board: '', theme: '', filters: {} })
+      const resetBrowse = () =>
+        setBrowse({ status: 'loading', items: [], cursor: '', hasMore: false, loadingMore: false, error: undefined, partial: false })
       const [chunk, setChunk] = useShared('chunk')
       const stageRef = React.useRef(null)
       /** The player pane, which owns the keyboard bindings below. */
@@ -2108,6 +2195,197 @@ window.__ModuleLoader__.load({
         if (shared.state.feed.status === 'ready' && shared.feedFor === source) return
         loadFeed()
       }, [loadFeed])
+
+      // ---- 分类 / 热播榜 -------------------------------------------------
+      // The top strip switches between the recommended feed, the short-drama
+      // charts and the three category listings. Everything but `feed` is a
+      // Host round trip; a genre's first page also pulls its filter panel.
+      const switchBrowseTab = (next) => {
+        if (next === browseTab) {
+          // A second click on the active listing is the retry gesture when it
+          // came back empty or failed.
+          if (next !== 'feed') {
+            resetBrowse()
+            setBrowseRetry((value) => value + 1)
+          }
+          return
+        }
+        setBrowseTab(next)
+        setThemeChoice('')
+        setFilterChoice({})
+        setShowFilters(false)
+        setPage(0)
+        resetBrowse()
+      }
+
+      const switchRankContent = (next) => {
+        if (next === rankContent) return
+        setRankContent(next)
+        const boards = rankContents.find((content) => content.id === next)?.boards ?? []
+        const hot = boards.find((board) => board.name.includes('热播'))
+        setRankBoard((hot ?? boards[0])?.id ?? '')
+        resetBrowse()
+      }
+
+      const pickTheme = (value) => {
+        if (value === themeChoice) return
+        setThemeChoice(value)
+        resetBrowse()
+      }
+
+      const pickRankBoard = (value) => {
+        if (value === rankBoard) return
+        setRankBoard(value)
+        resetBrowse()
+      }
+
+      const pickFilter = (key, value) => {
+        setFilterChoice((previous) => {
+          if ((previous[key] ?? '') === value) return previous
+          const next = { ...previous }
+          if (value) next[key] = value
+          else delete next[key]
+          return next
+        })
+        resetBrowse()
+      }
+
+      const browseFilters = JSON.stringify(filterChoice)
+      /** The identity of the listing a late "load more" reply belongs to. */
+      const browseStamp = { tab: browseTab, content: rankContent, board: rankBoard, theme: themeChoice, filters: browseFilters }
+      browseView.current = browseStamp
+
+      // Panel rows per genre are kept for this tab's life; the Host caches too.
+      React.useEffect(() => {
+        if (source !== 'hongguo' || !GENRE_TABS.has(browseTab)) return undefined
+        const cached = panelCache.current[browseTab]
+        if (cached) {
+          setFilterPanel({ status: 'ready', genre: browseTab, rows: cached })
+          return undefined
+        }
+        let live = true
+        setFilterPanel({ status: 'loading', genre: browseTab, rows: [] })
+        callApi(`/filters?${sourceQuery('hongguo')}&genre=${encodeURIComponent(browseTab)}`)
+          .then((body) => {
+            if (!live) return
+            const rows = body.rows ?? []
+            panelCache.current[browseTab] = rows
+            setFilterPanel({ status: 'ready', genre: browseTab, rows })
+          })
+          .catch((error) => {
+            if (live) setFilterPanel({ status: 'error', genre: browseTab, rows: [], error })
+          })
+        return () => {
+          live = false
+        }
+      }, [source, browseTab])
+
+      // First page of the active listing. A tab/board/chip change starts over.
+      React.useEffect(() => {
+        if (source !== 'hongguo' || browseTab === 'feed') return undefined
+        let live = true
+        const gen = ++browseGen.current
+        resetBrowse()
+        const query = new URLSearchParams({ source: 'hongguo' })
+        if (browseTab === 'rank') {
+          query.set('content', rankContent)
+          if (rankBoard) query.set('board', rankBoard)
+        } else {
+          query.set('genre', browseTab)
+          if (themeChoice) query.set('f_category_dim_theme', themeChoice)
+          for (const [key, value] of Object.entries(filterChoice)) {
+            if (value) query.set('f_' + key, value)
+          }
+        }
+        callApi(`/${browseTab === 'rank' ? 'rank' : 'browse'}?${query}`)
+          .then((body) => {
+            if (!live || gen !== browseGen.current) return
+            if (browseTab === 'rank') {
+              if (Array.isArray(body.contents) && body.contents.length > 0) setRankContents(body.contents)
+              // The host may have normalized a stale board/content; adopt what
+              // it actually served so the active chips match the rows.
+              if (body.content && body.content !== rankContent) setRankContent(body.content)
+              if (body.board && body.board !== rankBoard) setRankBoard(body.board)
+            }
+            setBrowse({
+              status: 'ready',
+              items: body.items ?? [],
+              cursor: body.cursor ?? '',
+              hasMore: body.hasMore === true,
+              loadingMore: false,
+              error: undefined,
+              partial: body.partial === true,
+            })
+          })
+          .catch((error) => {
+            if (live && gen === browseGen.current) {
+              setBrowse({ status: 'error', items: [], cursor: '', hasMore: false, loadingMore: false, error, partial: false })
+            }
+          })
+        return () => {
+          live = false
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [source, browseTab, rankContent, rankBoard, themeChoice, browseFilters, browseRetry])
+
+      /** Append the next batch of the active listing. */
+      const loadMoreBrowse = async () => {
+        if (browse.loadingMore || !browse.hasMore || !browse.cursor) return
+        const at = browseStamp
+        const gen = browseGen.current
+        const movedOn = () => {
+          const now = browseView.current
+          return (
+            browseGen.current !== gen ||
+            now.tab !== at.tab ||
+            now.content !== at.content ||
+            now.board !== at.board ||
+            now.theme !== at.theme ||
+            now.filters !== at.filters
+          )
+        }
+        setBrowse((previous) => ({ ...previous, loadingMore: true, error: undefined }))
+        const query = new URLSearchParams({ source: 'hongguo', cursor: browse.cursor })
+        if (browseTab === 'rank') {
+          query.set('content', rankContent)
+          if (rankBoard) query.set('board', rankBoard)
+        } else {
+          query.set('genre', browseTab)
+          if (themeChoice) query.set('f_category_dim_theme', themeChoice)
+          for (const [key, value] of Object.entries(filterChoice)) {
+            if (value) query.set('f_' + key, value)
+          }
+        }
+        try {
+          const body = await callApi(`/${browseTab === 'rank' ? 'rank' : 'browse'}?${query}`)
+          if (movedOn()) return
+          setBrowse((previous) => {
+            const seen = new Set(previous.items.map((item) => item.id))
+            const added = (body.items ?? []).filter((item) => item?.id && !seen.has(item.id))
+            return {
+              ...previous,
+              status: 'ready',
+              items: [...previous.items, ...added],
+              // A page with nothing new means this listing is exhausted,
+              // whatever the cursor claims (the service repeats rows).
+              cursor: body.cursor ?? '',
+              hasMore: body.hasMore === true && added.length > 0,
+              loadingMore: false,
+              error: undefined,
+              partial: body.partial === true,
+            }
+          })
+        } catch (error) {
+          if (movedOn()) return
+          // An expired token (Host restart or eviction) cannot be retried;
+          // reload the first page instead of re-sending the dead cursor.
+          if (error?.code === 'BAD_CURSOR' || /cursor/i.test(String(error?.message ?? ''))) {
+            setBrowseRetry((value) => value + 1)
+            return
+          }
+          setBrowse((previous) => ({ ...previous, loadingMore: false, error }))
+        }
+      }
 
       // Enter one drama: load its episodes, then continue the episode the
       // history left unfinished (or start the first one).
@@ -2274,6 +2552,11 @@ window.__ModuleLoader__.load({
         setShowAccount(false)
         setQuery('')
         setPage(0)
+        setBrowseTab('feed')
+        setThemeChoice('')
+        setFilterChoice({})
+        setShowFilters(false)
+        setBrowse({ status: 'idle', items: [], cursor: '', hasMore: false, loadingMore: false, error: undefined, partial: false })
         setChunk(0)
         setFeed({ status: 'loading', items: [], error: undefined })
         setWatched(listHistory(next))
@@ -2407,6 +2690,8 @@ window.__ModuleLoader__.load({
       // dramas. Typing waits for a pause, Enter searches at once, and a
       // reply for an older query is dropped.
       const keyword = query.trim()
+      /** A category/chart listing is on screen instead of the recommended feed. */
+      const browseActive = source === 'hongguo' && browseTab !== 'feed'
       /** One page of server-side search; an empty cursor asks for the first. */
       const searchPage = (text, cursor) =>
         callApi(`/search?${sourceQuery(source)}&q=${encodeURIComponent(text)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
@@ -2451,12 +2736,16 @@ window.__ModuleLoader__.load({
 
       const PAGE = 12
       // The featured drama is already on screen; the grid shows the others.
+      // A listing appends its own pages and ignores the 12-card pager.
       const pool = keyword
         ? found.items
-        : feed.items.filter((item) => item && item.id !== recommendation?.id)
+        : browseActive
+          ? browse.items
+          : feed.items.filter((item) => item && item.id !== recommendation?.id)
+      const paged = keyword || !browseActive
       const pageCount = Math.max(1, Math.ceil(pool.length / PAGE))
       const shownPage = page % pageCount
-      const visible = pool.slice(shownPage * PAGE, shownPage * PAGE + PAGE)
+      const visible = paged ? pool.slice(shownPage * PAGE, shownPage * PAGE + PAGE) : browse.items
       /**
        * Append one more page of search results. A page holds only a handful of
        * rows and the service repeats rows across pages, so keep walking the
@@ -2777,7 +3066,7 @@ window.__ModuleLoader__.load({
               t('player.historyOpen'),
               watched.length > 0 ? h('span', { className: 'hg-count' }, String(watched.length)) : null,
             ),
-        series ? null : h('button', { className: 'hg-btn', type: 'button', onClick: nextBatch, disabled: feed.status === 'loading' || Boolean(keyword && found.loadingMore) }, t('player.refresh')),
+        series || (browseActive && !keyword) ? null : h('button', { className: 'hg-btn', type: 'button', onClick: nextBatch, disabled: feed.status === 'loading' || Boolean(keyword && found.loadingMore) }, t('player.refresh')),
       )
 
       const accountBody = account.status === 'loggedIn'
@@ -2958,15 +3247,191 @@ window.__ModuleLoader__.load({
         : null
       const noticeBar = accountNotice ? h('div', { className: 'hg-toast', role: 'status' }, accountNotice) : null
 
+      // ---- 分类 / 热播榜：标签、芯片与列表 --------------------------------
+      const chip = (key, value, label, active, onPick) =>
+        h(
+          'button',
+          {
+            key,
+            type: 'button',
+            className: 'hg-bchip',
+            'data-active': active === value ? '1' : '0',
+            'aria-pressed': String(active === value),
+            onClick: () => onPick(value),
+          },
+          label,
+        )
+
+      const BROWSE_TABS = [
+        { id: 'feed', name: t('browse.recommend') },
+        { id: 'rank', name: t('browse.rank') },
+        { id: 'short_play', name: t('browse.live') },
+        { id: 'comic_series', name: t('browse.comic') },
+        { id: 'ai_series', name: t('browse.ai') },
+      ]
+
+      const panelRows = filterPanel.status === 'ready' && filterPanel.genre === browseTab ? filterPanel.rows : []
+      const themeRow = panelRows.find((row) => row.key === 'category_dim_theme')
+      const extraRows = panelRows.filter((row) => row.key !== 'genre' && row.key !== 'category_dim_theme')
+      const filterCount = Object.values(filterChoice).filter(Boolean).length
+
+      let browseBar = null
+      if (!series && source === 'hongguo' && !keyword) {
+        const rankBoards = rankContents.find((content) => content.id === rankContent)?.boards ?? []
+        browseBar = h(
+          'div',
+          { className: 'hg-browse' },
+          h(
+            'div',
+            { className: 'hg-btabs', role: 'tablist' },
+            BROWSE_TABS.map((tab) =>
+              h(
+                'button',
+                {
+                  key: tab.id,
+                  type: 'button',
+                  role: 'tab',
+                  className: 'hg-btab',
+                  'data-active': browseTab === tab.id ? '1' : '0',
+                  'aria-selected': String(browseTab === tab.id),
+                  onClick: () => switchBrowseTab(tab.id),
+                },
+                tab.name,
+              ),
+            ),
+          ),
+          browseTab === 'rank'
+            ? h(
+                React.Fragment,
+                null,
+                h(
+                  'div',
+                  { className: 'hg-bchips' },
+                  h('span', { className: 'hg-blabel' }, t('browse.content')),
+                  rankContents.map((content) =>
+                    chip('content:' + content.id, content.id, content.name, rankContent, switchRankContent),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'hg-bchips' },
+                  h('span', { className: 'hg-blabel' }, t('browse.board')),
+                  rankBoards.map((board) => chip('board:' + board.id, board.id, board.name, rankBoard, pickRankBoard)),
+                ),
+              )
+            : null,
+          GENRE_TABS.has(browseTab)
+            ? h(
+                React.Fragment,
+                null,
+                h(
+                  'div',
+                  { className: 'hg-bchips' },
+                  h('span', { className: 'hg-blabel' }, t('browse.theme')),
+                  extraRows.length > 0
+                    ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'hg-bfilter',
+                          'data-active': showFilters ? '1' : '0',
+                          'aria-expanded': String(showFilters),
+                          onClick: () => setShowFilters((value) => !value),
+                        },
+                        showFilters
+                          ? t('browse.filtersDone')
+                          : t('browse.filters') + (filterCount > 0 ? ' ' + filterCount : ''),
+                      )
+                    : null,
+                  chip('theme:all', '', t('browse.all'), themeChoice, pickTheme),
+                  (themeRow?.options ?? []).map((option) =>
+                    chip('theme:' + option.value, option.value, option.name, themeChoice, pickTheme),
+                  ),
+                ),
+                showFilters
+                  ? extraRows.map((row) =>
+                      h(
+                        'div',
+                        { key: 'row:' + row.key, className: 'hg-bchips tall' },
+                        h(
+                          'span',
+                          { className: 'hg-blabel' },
+                          t('browse.row.' + row.key) === 'browse.row.' + row.key ? row.name : t('browse.row.' + row.key),
+                        ),
+                        chip('row:' + row.key + ':all', '', t('browse.all'), filterChoice[row.key] ?? '', (value) =>
+                          pickFilter(row.key, value),
+                        ),
+                        row.options.map((option) =>
+                          chip(
+                            'row:' + row.key + ':' + option.value,
+                            option.value,
+                            option.name,
+                            filterChoice[row.key] ?? '',
+                            (value) => pickFilter(row.key, value),
+                          ),
+                        ),
+                      ),
+                    )
+                  : null,
+              )
+            : null,
+        )
+      }
+
+      const browseMore = browseActive && !keyword && browse.items.length > 0
+        ? h(
+            'div',
+            { className: 'hg-bmore' },
+            h(
+              'div',
+              { className: 'hg-bmorecol' },
+              browse.partial
+                ? h('div', { className: 'hg-muted' }, t('browse.partial'))
+                : browse.error
+                  ? h('div', { className: 'hg-muted' }, t('player.error').replace('{message}', browse.error?.message ?? ''))
+                  : null,
+              h(
+                'button',
+                {
+                  className: 'hg-btn',
+                  type: 'button',
+                  disabled: browse.partial ? false : browse.loadingMore || !browse.hasMore,
+                  onClick: browse.partial ? () => setBrowseRetry((value) => value + 1) : loadMoreBrowse,
+                },
+                browse.partial
+                  ? t('player.retry')
+                  : browse.loadingMore
+                    ? t('player.loading')
+                    : browse.hasMore
+                      ? t('browse.more')
+                      : t('browse.noMore'),
+              ),
+            ),
+          )
+        : null
+
       let content
       if (!series) {
         let grid
         if (keyword && found.status === 'error') grid = h(ErrorBox, { error: found.error, onRetry: () => setSearchTick((value) => value + 1) })
         else if (keyword && (found.status === 'loading' || found.keyword !== keyword)) grid = h('div', { className: 'hg-muted' }, t('player.searching'))
         else if (keyword && visible.length === 0) grid = h('div', { className: 'hg-empty' }, t('player.noResults').replace('{q}', keyword))
-        else if (feed.status === 'error') grid = h(ErrorBox, { error: feed.error, onRetry: loadFeed })
-        else if (feed.status === 'loading' && visible.length === 0) grid = h('div', { className: 'hg-muted' }, t('player.loading'))
-        else if (visible.length === 0) grid = h('div', { className: 'hg-empty' }, t('player.noSource'))
+        else if (browseActive && browse.status === 'error') grid = h(ErrorBox, { error: browse.error, onRetry: () => setBrowseRetry((value) => value + 1) })
+        else if (browseActive && browse.status === 'loading' && visible.length === 0) grid = h('div', { className: 'hg-muted' }, t('player.loading'))
+        else if (browseActive && visible.length === 0)
+          grid = h(
+            'div',
+            { className: 'hg-empty' },
+            h('div', null, t('browse.empty')),
+            h(
+              'button',
+              { className: 'hg-btn', type: 'button', style: { marginTop: 8 }, onClick: () => setBrowseRetry((value) => value + 1) },
+              t('player.retry'),
+            ),
+          )
+        else if (!browseActive && feed.status === 'error') grid = h(ErrorBox, { error: feed.error, onRetry: loadFeed })
+        else if (!browseActive && feed.status === 'loading' && visible.length === 0) grid = h('div', { className: 'hg-muted' }, t('player.loading'))
+        else if (!browseActive && visible.length === 0) grid = h('div', { className: 'hg-empty' }, t('player.noSource'))
         else
           grid = h(
             'div',
@@ -2975,9 +3440,20 @@ window.__ModuleLoader__.load({
               h(
                 'button',
                 { key: item.id, type: 'button', className: 'hg-card', onClick: () => openSeries(item) },
-                h('span', { className: 'hg-cover' }, h(Cover, { src: item.cover, alt: item.title ?? '' })),
+                h(
+                  'span',
+                  { className: 'hg-cover' },
+                  h(Cover, { src: item.cover, alt: item.title ?? '' }),
+                  browseTab === 'rank' && item.rank > 0 && !item.promoted
+                    ? h('span', { className: 'hg-brank' }, t('browse.rankMark').replace('{n}', String(item.rank)))
+                    : null,
+                ),
                 h('span', { className: 'hg-name' }, item.title ?? item.id),
-                item.episodes ? h('span', { className: 'hg-sub' }, t('player.episodes').replace('{count}', String(item.episodes))) : null,
+                browseTab === 'rank' && item.heat
+                  ? h('span', { className: 'hg-sub' }, item.heat)
+                  : item.episodes
+                    ? h('span', { className: 'hg-sub' }, t('player.episodes').replace('{count}', String(item.episodes)))
+                    : null,
               ),
             ),
           )
@@ -3024,7 +3500,7 @@ window.__ModuleLoader__.load({
           noticeBar,
           accountPanel,
           historyPanel,
-          recommendation && !query.trim()
+          recommendation && !browseActive && !query.trim()
             ? h(
                 'div',
                 { className: 'hg-feature' },
@@ -3063,7 +3539,9 @@ window.__ModuleLoader__.load({
               'aria-label': t('player.search'),
             }),
           ),
+          browseBar,
           grid,
+          browseMore,
         )
       } else {
         const stage = h(

@@ -1,9 +1,9 @@
 {
   "name": "dsh-hongguo",
-  "version": "1.2.5-local.feed.2",
+  "version": "1.2.6-local.browse.1",
   "private": true,
   "type": "module",
-  "description": "摸鱼短剧：右侧边栏短剧播放器，等待 Agent 时提示调出（基于 openhongguo），带弹幕、账号登录与云端收藏",
+  "description": "摸鱼短剧：右侧边栏短剧播放器，等待 Agent 时提示调出（基于 openhongguo），带弹幕、分类与热播榜、账号登录与云端收藏",
   "license": "MIT",
   "repository": {
     "type": "git",

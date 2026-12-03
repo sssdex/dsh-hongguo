@@ -1070,6 +1070,282 @@ export function apply(ctx, config = {}) {
     return refreshing
   }
 
+  // ---- 分类 / 热播榜 ------------------------------------------------------
+  // 这两块直接用 SDK 的短剧筛选与榜单接口：与推荐流同一台匿名设备、同一套
+  // 签名，页面不需要再爬网页。筛选面板 30 分钟、列表 5 分钟，翻页游标本身
+  // 就是缓存键的一部分。
+  const FILTER_ROWS = new Set([
+    'genre',
+    'category_dim_theme',
+    'category_dim_role',
+    'category_dim_epoch',
+    'sort',
+    'gender',
+    'online_time',
+    'creation_status',
+  ])
+  const GENRES = new Set(['short_play', 'comic_series', 'ai_series'])
+  const RANK_ID = /^[a-z0-9_]{1,60}$/
+  const BROWSE_TTL = { panel: 30 * 60_000, list: 5 * 60_000, rank: 5 * 60_000 }
+  const BROWSE_CACHE_MAX = 160
+  const browseCache = new Map()
+  const browsePending = new Map()
+  /**
+   * SDK cursors are long (over 600 bytes after one page, longer as paging
+   * deepens) and carry the seen ids, so they do not belong in a URL. The page
+   * gets a short token; the real cursor stays here.
+   */
+  const CURSOR_MAX = 500
+  const cursorStore = new Map()
+
+  function rememberCursor(scope, value) {
+    if (!value) return ''
+    const token = 'c' + createHash('sha1').update(scope + '\n' + value).digest('hex').slice(0, 24)
+    cursorStore.delete(token)
+    cursorStore.set(token, value)
+    while (cursorStore.size > CURSOR_MAX) cursorStore.delete(cursorStore.keys().next().value)
+    return token
+  }
+
+  function resolveCursor(token) {
+    if (!token) return ''
+    const value = cursorStore.get(token)
+    if (typeof value !== 'string') {
+      throw Object.assign(new Error('列表游标已过期，请重新加载'), { status: 400, code: 'BAD_CURSOR' })
+    }
+    // Move to the most-recent end so an active listing survives pruning.
+    cursorStore.delete(token)
+    cursorStore.set(token, value)
+    return value
+  }
+
+  /** Same shape as the feed's own cache: one promise per key, TTL on the value. */
+  function browseCached(key, ttlMs, produce) {
+    const hit = browseCache.get(key)
+    if (hit) {
+      if (Date.now() - hit.at < ttlMs) return hit.value
+      browseCache.delete(key)
+    }
+    const pending = browsePending.get(key)
+    if (pending) return pending
+    const promise = Promise.resolve()
+      .then(produce)
+      .then((value) => {
+        browseCache.set(key, { at: Date.now(), value })
+        while (browseCache.size > BROWSE_CACHE_MAX) {
+          browseCache.delete(browseCache.keys().next().value)
+        }
+        return value
+      })
+      .finally(() => browsePending.delete(key))
+    browsePending.set(key, promise)
+    return promise
+  }
+
+  /**
+   * A still-warm page, without starting work. It lets an expired token be
+   * replaced by a fresh one as long as the page object itself is in memory.
+   */
+  function warmBrowse(key, ttlMs) {
+    const hit = browseCache.get(key)
+    if (!hit) return undefined
+    if (Date.now() - hit.at >= ttlMs) {
+      browseCache.delete(key)
+      return undefined
+    }
+    return hit.value
+  }
+
+  /** A limited anonymous device gets replaced and the same call retried once. */
+  async function withBrowseDevice(fn) {
+    const sdk = await client()
+    try {
+      return await fn(sdk)
+    } catch (error) {
+      if (error?.code !== 'ANONYMOUS_LIMITED') throw error
+      await sdk.resetDevice()
+      return fn(sdk)
+    }
+  }
+
+  function shapeFilterPanel(rows) {
+    return (rows ?? [])
+      .filter((row) => FILTER_ROWS.has(row?.key))
+      .map((row) => ({
+        key: row.key,
+        name: String(row.name ?? ''),
+        options: (row.options ?? [])
+          .map((option) => ({ name: String(option?.name ?? ''), value: String(option?.value ?? '') }))
+          .filter((option) => option.value !== ''),
+      }))
+      .filter((row) => row.options.length > 0)
+  }
+
+  /** 筛选页的一行：与推荐流的卡片同形，多带分类与名次。 */
+  function toBrowseRow(item) {
+    return {
+      ...toRow(item),
+      category: item.category ?? '',
+      rank: Number(item.position ?? item.rank ?? 0),
+      heat: item.score ?? item.heat ?? '',
+    }
+  }
+
+  function shapeRankContents(contents) {
+    return (contents ?? [])
+      .map((content) => ({
+        id: String(content?.id ?? ''),
+        name: String(content?.name ?? ''),
+        boards: (content?.boards ?? [])
+          .map((board) => ({ id: String(board?.id ?? ''), name: String(board?.name ?? '') }))
+          .filter((board) => board.id !== ''),
+      }))
+      .filter((content) => content.id !== '' && content.boards.length > 0)
+  }
+
+  function loadFilterPanel(genre) {
+    return browseCached('panel:' + genre, BROWSE_TTL.panel, async () => {
+      try {
+        const rows = await withBrowseDevice((sdk) => sdk.shortFilterPanel(genre))
+        return shapeFilterPanel(rows)
+      } catch (error) {
+        // A genre without a panel still has a usable listing; no chips is better
+        // than a failed category page.
+        if (error?.code === 'CONTENT_UNAVAILABLE') return []
+        throw error
+      }
+    })
+  }
+
+  /**
+   * One page of a category listing. The SDK answers 18–24 rows per cursor;
+   * rows already seen are dropped because the service may repeat a few.
+   *
+   * `CONTENT_UNAVAILABLE` is what the service says when a filter combination
+   * has no rows at all, so it is an empty page here, not a failed request.
+   */
+  async function loadBrowsePage(genre, selections, cursor) {
+    let page
+    try {
+      page = await withBrowseDevice((sdk) => sdk.shortFilter({ selections, ...(cursor ? { cursor } : {}) }))
+    } catch (error) {
+      if (error?.code === 'CONTENT_UNAVAILABLE') {
+        // Empty first page = no matches; a failed continuation = partial batch.
+        return { items: [], cursor: '', hasMore: false, partial: Boolean(cursor) }
+      }
+      throw error
+    }
+    const seen = new Map()
+    for (const item of page?.items ?? []) {
+      if (!item?.id) continue
+      const row = toBrowseRow(item)
+      if (!seen.has(row.id)) seen.set(row.id, row)
+    }
+    const next = typeof page?.cursor === 'string' ? page.cursor : ''
+    return {
+      items: [...seen.values()],
+      cursor: next,
+      hasMore: page?.has_more === true && next !== '',
+    }
+  }
+
+  /**
+   * One page of a chart. The short-drama boards hand back only 4–10 rows per
+   * cursor, so walk a few pages here instead of making the panel click four
+   * times; the cursor returned is the one for the next batch.
+   *
+   * Two rules keep the walk from failing as a whole:
+   * - the SDK cursor is bound to the content/board the server resolved, so
+   *   pages after the first only pass the cursor (and a stale board falls back
+   *   to the content default, then to 全部);
+   * - a later page that fails keeps the rows already collected.
+   */
+  async function loadRankPage(content, board, cursor) {
+    const rows = new Map()
+    let contents = []
+    let next = cursor
+    let hasMore = false
+    let partial = false
+    let actualContent = content
+    let actualBoard = board
+    const started = Date.now()
+
+    /** First page: requested board → content default → 全部, de-duplicated. */
+    const openRank = async () => {
+      const attempts = [
+        { content: actualContent, ...(actualBoard ? { board: actualBoard } : {}) },
+        { content: actualContent },
+        { content: 'all' },
+      ]
+      const seen = new Set()
+      let lastError
+      for (const options of attempts) {
+        const key = JSON.stringify(options)
+        if (seen.has(key)) continue
+        seen.add(key)
+        try {
+          return await withBrowseDevice((sdk) => sdk.shortRank(options))
+        } catch (error) {
+          if (!['PARAM_INVALID', 'CONTENT_UNAVAILABLE'].includes(error?.code)) throw error
+          lastError = error
+        }
+      }
+      throw lastError
+    }
+
+    for (let page = 0; page < 6; page += 1) {
+      if (page > 0 && Date.now() - started > 25_000) break
+      let result
+      try {
+        result = next
+          ? await withBrowseDevice((sdk) => sdk.shortRank({ cursor: next }))
+          : await openRank()
+      } catch (error) {
+        if (page === 0) {
+          // A filter/content with no rows is an empty chart, not a failed page.
+          if (error?.code === 'CONTENT_UNAVAILABLE') {
+            return { items: [], cursor: '', hasMore: false, content: actualContent, board: actualBoard, contents: [] }
+          }
+          throw error
+        }
+        // Expired cursor or a rotated device: keep what the panel already has,
+        // but tell the page this is a partial batch so it can offer a retry.
+        partial = true
+        next = ''
+        hasMore = false
+        break
+      }
+      if (contents.length === 0 && Array.isArray(result?.contents)) contents = shapeRankContents(result.contents)
+      if (result?.content) actualContent = String(result.content)
+      if (result?.board) actualBoard = String(result.board)
+      for (const item of result?.items ?? []) {
+        const id = String(item?.series_id ?? '')
+        if (!id || rows.has(id)) continue
+        rows.set(id, {
+          id,
+          title: String(item.title ?? ''),
+          cover: String(item.cover_url ?? ''),
+          episodes: Number(item.episode_count ?? 0),
+          rank: Number(item.position ?? item.rank ?? 0),
+          heat: String(item.score ?? ''),
+          promoted: item.promoted === true,
+        })
+      }
+      hasMore = result?.has_more === true && typeof result?.cursor === 'string' && result.cursor !== ''
+      next = hasMore ? result.cursor : ''
+      if (!hasMore || rows.size >= 16) break
+    }
+    return {
+      items: [...rows.values()],
+      cursor: next,
+      hasMore: hasMore && rows.size > 0,
+      partial,
+      content: actualContent,
+      board: actualBoard,
+      contents,
+    }
+  }
+
   // ---- 备用片源（hghub）----------------------------------------------------
   // 第二个片源：HGhub 那套「单一信封接口」+ HLS（AES-128）。不签名、不登录、
   // 不建设备档案，所以接线比主片源薄得多。默认不用，`source: hghub` 才切过来。
@@ -1523,6 +1799,60 @@ export function apply(ctx, config = {}) {
         await refreshFeed()
         if (games.length === 0) throw Object.assign(new Error('暂时拿不到剧集列表'), { code: 'UNAVAILABLE' })
         return { items: games, more: !feedDone }
+      })
+    }
+
+    // ---- 分类浏览与热播榜：面板和列表都来自 SDK 自己的筛选/榜单接口 ----
+    if (path === '/filters' || path === '/browse' || path === '/rank') {
+      if (usesHghub(url)) {
+        return send(400, { ok: false, error: { code: 'PARAM_INVALID', message: '分类与热播榜只支持红果片源' } })
+      }
+    }
+
+    if (path === '/filters') {
+      const genre = url.searchParams.get('genre') ?? ''
+      if (genre && !GENRES.has(genre)) {
+        return send(400, { ok: false, error: { code: 'PARAM_INVALID', message: 'bad genre' } })
+      }
+      return json(async () => ({ rows: await loadFilterPanel(genre) }))
+    }
+
+    if (path === '/browse') {
+      const genre = url.searchParams.get('genre') ?? ''
+      if (!GENRES.has(genre)) {
+        return send(400, { ok: false, error: { code: 'PARAM_INVALID', message: 'bad genre' } })
+      }
+      const cursorToken = (url.searchParams.get('cursor') ?? '').slice(0, 80)
+      const selections = { genre: [genre] }
+      for (const key of FILTER_ROWS) {
+        if (key === 'genre') continue
+        const value = url.searchParams.get('f_' + key)
+        if (value && value.length <= 64) selections[key] = [value]
+      }
+      return json(async () => {
+        const cacheKey = 'browse:' + genre + ':' + JSON.stringify(selections) + ':' + cursorToken
+        const warm = warmBrowse(cacheKey, BROWSE_TTL.list)
+        if (warm) return { ...warm, cursor: rememberCursor('browse:' + genre, warm.cursor) }
+        const cursor = resolveCursor(cursorToken)
+        const page = await browseCached(cacheKey, BROWSE_TTL.list, () => loadBrowsePage(genre, selections, cursor))
+        return { ...page, cursor: rememberCursor('browse:' + genre, page.cursor) }
+      })
+    }
+
+    if (path === '/rank') {
+      const content = (url.searchParams.get('content') ?? 'all').slice(0, 60)
+      const board = (url.searchParams.get('board') ?? '').slice(0, 60)
+      const cursorToken = (url.searchParams.get('cursor') ?? '').slice(0, 80)
+      if (!RANK_ID.test(content) || (board !== '' && !RANK_ID.test(board))) {
+        return send(400, { ok: false, error: { code: 'PARAM_INVALID', message: 'bad rank' } })
+      }
+      return json(async () => {
+        const cacheKey = 'rank:' + content + ':' + board + ':' + cursorToken
+        const warm = warmBrowse(cacheKey, BROWSE_TTL.rank)
+        if (warm) return { ...warm, cursor: rememberCursor('rank:' + content + ':' + board, warm.cursor) }
+        const cursor = resolveCursor(cursorToken)
+        const page = await browseCached(cacheKey, BROWSE_TTL.rank, () => loadRankPage(content, board, cursor))
+        return { ...page, cursor: rememberCursor('rank:' + content + ':' + board, page.cursor) }
       })
     }
 

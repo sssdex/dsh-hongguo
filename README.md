@@ -2,7 +2,7 @@
 
 在 [DeepSeek Harness](https://github.com/deepseek-ai) 的右侧边栏里看红果短剧：Agent 干活的时候，把一部短剧调出来一起看。
 
-本仓库是 [frostming/dsh-hongguo](https://github.com/frostming/dsh-hongguo) 的个人加强版，在上游基础上补了**平台官方弹幕**、**手机号登录**、**收藏与云端观看历史**，并把内置的 `openhongguo` SDK 换成修好播放签名、加入账号协议的本地构建。
+本仓库是 [frostming/dsh-hongguo](https://github.com/frostming/dsh-hongguo) 的个人加强版，在上游基础上补了**平台官方弹幕**、**分类与热播榜**、**手机号登录**、**收藏与云端观看历史**，并把内置的 `openhongguo` SDK 换成修好播放签名、加入账号协议的本地构建。
 
 数据来自 [openhongguo](https://github.com/beilunyang/openhongguo)（第三方短剧平台的非官方 SDK，匿名设备即可播放）。登录可选，登录态只保存在本机。请仅用于个人学习与研究，内容版权归权利人所有。
 
@@ -25,7 +25,7 @@ dsh plugin add github:sssdex/dsh-hongguo
 
 ## 截图
 
-**剧集列表**：顶部推荐一部没看过的热门剧，下面每页 12 部，`换一批` 沿推荐流继续加载；`观看历史` 点开才显示。
+**剧集列表**：顶部推荐一部没看过的热门剧，下面每页 12 部，`换一批` 沿推荐流继续加载；`观看历史` 点开才显示。列表页顶部还有 `推荐 / 热播 / 真人剧 / 漫剧 / AI 剧` 五个入口，截图里是推荐流。
 
 ![剧集列表](docs/home.webp)
 
@@ -41,9 +41,12 @@ dsh plugin add github:sssdex/dsh-hongguo
 
 | 位置 | 内容 |
 |---|---|
-| 右侧边栏 | `摸鱼短剧` 标签页：推荐卡片 + 剧集列表（带封面、服务端搜索、可翻页）→ 分集 → 播放器 |
+| 右侧边栏 | `摸鱼短剧` 标签页：推荐卡片 + 剧集列表（带封面、服务端搜索、可翻页）；顶部 `推荐 / 热播 / 真人剧 / 漫剧 / AI 剧` 切换浏览方式 |
 | 搜索 | 走红果接口而不是过滤已加载的列表；首屏自动补到 12 部，`换一批` 沿游标继续取，结果按 id 去重 |
 | 剧集列表 | 按面板宽度自适应：每行 6 / 4 / 3 / 2 部，每页 12 部；`换一批` 沿推荐流游标继续取，取到源尾才回到第一批 |
+| 分类浏览 | 真人剧 / 漫剧 / AI 剧三个品类，各自带题材芯片（爱情、年代、悬疑、玄幻…）；`筛选` 还能再收窄设定、背景、受众、上线时间与排序；「加载更多」沿 SDK 游标继续取 |
+| 热播榜 | 全部 / 系列剧 / 漫剧 / 真人剧 / AI 剧，每个内容再切推荐榜、热播榜、新剧榜、热搜榜、收藏榜等；卡片左上角显示名次，副标题显示热度 |
+| 来源切换 | 备用片源（hghub）只提供原推荐流；切到备用片源时分类与热播标签自动收起 |
 | 播放历史 | 记住每部剧看到第几集、第几秒；`观看历史` 按钮点开后一键续播，可单条移除 |
 | 左侧栏底部 | `短剧` 按钮，一键打开播放器 |
 | 输入框上方 | Agent 运行时出现浮框：3 部剧可直接点开，`更多…` 打开播放器；当前页面已显示播放器时不出现 |
@@ -65,6 +68,7 @@ dsh plugin add github:sssdex/dsh-hongguo
 | | 上游 `frostming/dsh-hongguo` | 本仓库 |
 |---|---|---|
 | 弹幕 | 无 | 平台官方弹幕 + canvas 渲染 + 七项设置 + 四款字体 + 舞台全屏 |
+| 分类与榜单 | 无 | 真人剧 / 漫剧 / AI 剧三个品类的题材芯片与多条件筛选；五个内容类型 × 推荐/热播/新剧/热搜/收藏等榜单，带名次与热度 |
 | 账号 | 无 | 手机号短信登录、收藏、云端观看历史（新增 `sdk/account.go`，Apache-2.0） |
 | openhongguo SDK | npm / main 构建 | 本地构建：恢复 `x-medusa` 签名头（上游 PR #25 的改动），并加入账号协议；来源见 `sdk/openhongguo/UPSTREAM` |
 | 播放页 / 倍速 / 画中画 / 滚轮音量 / 备用片源 | 有 | 与上游一致 |
@@ -79,9 +83,9 @@ dsh plugin add github:sssdex/dsh-hongguo
 
 ## 结构
 
-- **Host 半（`index.js`）**：加载 openhongguo SDK、维护匿名设备档案，提供同源路由 `/api/hongguo/{feed,series,play,danmaku,search,media,stream,hghub-manifest,config,open,running}`、登录与收藏路由 `/api/hongguo/{account,login/send,login/verify,logout,favorites,history,favorite}`、`/api/hongguo/cover`、`/api/hongguo/vendor` 与 `/api/hongguo/window`（浏览器里的播放页）。启动时预先拉取剧集列表。CDN 只提供 HEIC 封面，Host 用 `sips`（macOS）或 `ffmpeg`（其他平台）转成 JPEG 并缓存。
+- **Host 半（`index.js`）**：加载 openhongguo SDK、维护匿名设备档案，提供同源路由 `/api/hongguo/{feed,series,play,danmaku,search,filters,browse,rank,media,stream,hghub-manifest,config,open,running}`、登录与收藏路由 `/api/hongguo/{account,login/send,login/verify,logout,favorites,history,favorite}`、`/api/hongguo/cover`、`/api/hongguo/vendor` 与 `/api/hongguo/window`（浏览器里的播放页）。启动时预先拉取剧集列表。CDN 只提供 HEIC 封面，Host 用 `sips`（macOS）或 `ffmpeg`（其他平台）转成 JPEG 并缓存。
 - **备用片源（`sdk/hghub/`）**：一份不依赖第三方包的客户端，见 [`sdk/hghub/README.md`](sdk/hghub/README.md)。它按 [Minireel/HGhub](https://github.com/Minireel/HGhub) 的做法对接「单一信封接口」：站点把全部 `/api/**` 收敛成一个 `POST /api/edge/request`，客户端只往里填 `path`——不签名、不登录、也不建任何设备档案。默认片源仍是红果，`source: hghub` 才切过去。
-- **Client 半（`client.js`）**：注册侧边栏标签页类型 `hongguo`、侧栏底部按钮、`conversation.input.dock` 里的等待提示、弹幕引擎与设置面板，以及把播放交给浏览器的 ↗ 按钮。
+- **Client 半（`client.js`）**：注册侧边栏标签页类型 `hongguo`、侧栏底部按钮、`conversation.input.dock` 里的等待提示、弹幕引擎与设置面板、列表页的推荐/热播/分类切换与筛选芯片，以及把播放交给浏览器的 ↗ 按钮。
 - **播放页（`standalone/`）**：一个不依赖 DSH React 运行时的页面（`index.html` + `app.js` + `app.css`），只调用上面那些同源路由；播放位置与音量写在与边栏相同的 localStorage 记录里，两边互通。
 
 ## 播放与解密
@@ -113,6 +117,28 @@ hls.js 自己向 CDN 取密钥并解密。所以这条路不需要 ffmpeg，也�
 - 全屏由舞台独占：原生 `<video>` 控制条的全屏按钮已隐藏（`controlsList=nofullscreen` +
   `::-webkit-media-controls-fullscreen-button`），换成插件自己的全屏按钮，位置与原生按钮一致；
   只走 `.hg-stage` 全屏这一条路，避免 `<video>` 全屏与舞台全屏互相切换导致的黑屏/弹幕层丢失。`Esc` 退出。
+
+## 分类与热播榜
+
+列表页顶部的 `推荐 / 热播 / 真人剧 / 漫剧 / AI 剧` 里，除推荐外的四个入口都直接调用 SDK 的短剧筛选与榜单接口，不爬网页，与推荐流共用同一台匿名设备与签名。
+
+**分类浏览（真人剧 / 漫剧 / AI 剧）**
+
+- 第一次打开品类时拉 `shortFilterPanel(genre)`，题材（`category_dim_theme`）放在主行，设定、背景、排序、受众、上线时间、连载状态收进「筛选」；面板缓存 30 分钟。
+- 选条件后走 `shortFilter({ selections, cursor })`；`/api/hongguo/browse` 只接受白名单键（`genre`、`category_dim_theme`、`category_dim_role`、`category_dim_epoch`、`sort`、`gender`、`online_time`、`creation_status`），列表缓存 5 分钟。
+- 「加载更多」沿 SDK 游标继续取；服务端重复的行按 id 去掉，没有新行就视为到底。
+
+**热播榜**
+
+- `/api/hongguo/rank` 调 `shortRank({ content, board, cursor })`，覆盖「全部 / 系列剧 / 漫剧 / 真人剧 / AI 剧」，每种内容再切推荐榜、热播榜、新剧榜、热搜榜、收藏榜等（目录由服务端返回）。
+- 榜单接口一页只有 4–10 行，Host 会代走几页凑到十几行再返回，减少点击；后续页失败时保留已取到的行并标记 `partial`，页面显示「重新加载」。
+- 卡片左上角是名次（推广位不显示），副标题是热度。
+
+**游标与缓存**
+
+- SDK 游标很长（带已看过的 id），不下发到 URL：Host 用 SHA-1 生成短 token 存在内存里（最多 500 个），过期返回 `BAD_CURSOR`，页面自动重载第一页。
+- 分类列表与榜单缓存 5 分钟，筛选面板 30 分钟；同一请求并发时只发一次。
+- 备用片源 `hghub` 没有这两组接口：切过去时标签自动收起，`/filters`、`/browse`、`/rank` 也只对 `source=hongguo` 开放。
 
 ## 登录与收藏
 
