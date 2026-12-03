@@ -304,9 +304,9 @@ export class Client {
   accountHistory(credentials) {
     return this.#invoke('accountHistory', credentials);
   }
-  /** 加入/移出视频书架；code 0 只是受理，调用方应再读一次确认。 */
-  accountSetFavorite(credentials, seriesId, add) {
-    return this.#invoke('accountSetFavorite', credentials, seriesId, add);
+  /** 加入/移出视频书架；bookType 用书架条目的原始类型（默认 2）；code 0 只是受理，调用方应再读一次确认。 */
+  accountSetFavorite(credentials, seriesId, add, bookType = 2) {
+    return this.#invoke('accountSetFavorite', credentials, seriesId, add, bookType);
   }
   /** 丢弃内存里的未完成短信登录。 */
   accountLogout() {

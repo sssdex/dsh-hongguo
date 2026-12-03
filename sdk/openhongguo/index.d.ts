@@ -167,6 +167,8 @@ export interface AccountProfile {
 /** AccountFavorite 是视频书架里的一部短剧。 */
 export interface AccountFavorite {
   seriesId: string;
+  /** 书架条目的原始类型：2 = 短剧，3/4 = 合集/单视频。 */
+  bookType: number;
   title: string;
   cover: string;
   abstract: string;
@@ -255,8 +257,8 @@ export declare class Client {
   accountFavorites(credentials: AccountCredentials): Promise<AccountFavorite[]>;
   /** 读取云端观看记录。 */
   accountHistory(credentials: AccountCredentials): Promise<AccountHistory[]>;
-  /** 加入/移出视频书架；code 0 只是受理，调用方应再读一次确认。 */
-  accountSetFavorite(credentials: AccountCredentials, seriesId: string, add: boolean): Promise<void>;
+  /** 加入/移出视频书架；bookType 用书架条目的原始类型（默认 2）；code 0 只是受理，调用方应再读一次确认。 */
+  accountSetFavorite(credentials: AccountCredentials, seriesId: string, add: boolean, bookType?: number): Promise<void>;
   /** 丢弃内存里的未完成短信登录。 */
   accountLogout(): Promise<void>;
   /** 沿着游标逐部返回书城频道的剧，去掉跨页重复。 */

@@ -98,6 +98,7 @@ window.__ModuleLoader__.load({
       'favorite.added': '已收藏',
       'favorite.removed': '已取消收藏',
       'favorite.uncertain': '红果没有确认这次收藏变化，请稍后刷新核对',
+      'favorite.notThere': '本来就不在收藏里',
       'player.episodeOf': '第 {n} 集 · 共 {total} 集',
       'player.chooseEpisode': '选集',
       'player.speed': '倍速',
@@ -206,6 +207,7 @@ window.__ModuleLoader__.load({
       'favorite.added': 'Added to favorites',
       'favorite.removed': 'Removed from favorites',
       'favorite.uncertain': 'Hongguo did not confirm the change; refresh to check later',
+      'favorite.notThere': 'Not in favorites',
       'player.episodeOf': 'Episode {n} of {total}',
       'player.chooseEpisode': 'Episodes',
       'player.speed': 'Speed',
@@ -577,10 +579,10 @@ window.__ModuleLoader__.load({
     let feedCache = { at: 0, items: [], source: '' }
 
     /** The Host's drama list, cached for a minute per source. */
-    async function fetchFeed(force) {
+    async function fetchFeed(force, more) {
       const source = preferredSource
       if (!force && feedCache.items.length > 0 && feedCache.source === source && Date.now() - feedCache.at < 60_000) return feedCache.items
-      const body = await callApi(`/feed?${sourceQuery(source)}`)
+      const body = await callApi(`/feed?${sourceQuery(source)}${more ? '&more=1' : ''}`)
       feedCache = { at: Date.now(), items: body.items ?? [], source }
       return feedCache.items
     }
@@ -600,7 +602,11 @@ window.__ModuleLoader__.load({
 
     /** A play model; a limited anonymous device is rotated by the Host and retried here. */
     async function fetchPlayback(episodeId, seriesId, source = preferredSource) {
-      const query = `/play?${sourceQuery(source)}&episode=${encodeURIComponent(episodeId)}${seriesId ? '&series=' + encodeURIComponent(seriesId) : ''}`
+      // Pass the pinned rendition as well: the Host picks it first (and starts
+      // decrypting it) instead of pre-decrypting the highest one.
+      const wanted = shared.state.quality
+      const choice = wanted ? `&quality=${encodeURIComponent(wanted)}&q=${encodeURIComponent(wanted)}` : ''
+      const query = `/play?${sourceQuery(source)}&episode=${encodeURIComponent(episodeId)}${seriesId ? '&series=' + encodeURIComponent(seriesId) : ''}${choice}`
       try {
         return await callApi(query)
       } catch (error) {
@@ -711,6 +717,50 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // Muting is remembered too: the native control bar is the only mute
+    // button, and without a stored value the next episode would fall back to
+    // the default (muted, which autoplay likes and people do not).
+    const MUTED_KEY = `${HISTORY_KEY}.muted`
+
+    function readMuted() {
+      try {
+        const stored = localStorage.getItem(MUTED_KEY)
+        return stored === null ? true : stored === '1'
+      } catch {
+        return true
+      }
+    }
+
+    function writeMuted(value) {
+      try {
+        localStorage.setItem(MUTED_KEY, value ? '1' : '0')
+      } catch {
+        // A disabled storage loses only the setting.
+      }
+    }
+
+    // The rendition the viewer picked. Kept across episodes and restarts so a
+    // deliberate 720p does not snap back to the highest rendition every time.
+    const QUALITY_KEY = `${HISTORY_KEY}.quality`
+
+    function readQuality() {
+      try {
+        const stored = localStorage.getItem(QUALITY_KEY)
+        return stored && /^[0-9A-Za-z_-]{1,32}$/.test(stored) ? stored : undefined
+      } catch {
+        return undefined
+      }
+    }
+
+    function writeQuality(value) {
+      try {
+        if (value) localStorage.setItem(QUALITY_KEY, value)
+        else localStorage.removeItem(QUALITY_KEY)
+      } catch {
+        // A disabled storage loses only the setting.
+      }
+    }
+
     // ---- one player for every session -------------------------------------
     // The right Sidebar keeps a separate tab per session, so a player owned by
     // the tab would stop on every session switch. The playback state, the
@@ -724,8 +774,8 @@ window.__ModuleLoader__.load({
         seriesInfo: { status: 'idle', episodes: [], error: undefined },
         current: undefined,
         playback: { status: 'idle', data: undefined, error: undefined },
-        quality: undefined,
-        muted: true,
+        quality: readQuality(),
+        muted: readMuted(),
         volume: readVolume(),
         progress: { time: 0, duration: 0 },
         playing: false,
@@ -869,7 +919,8 @@ window.__ModuleLoader__.load({
           // A later pick has already replaced this one.
           if (shared.state.current?.id !== episode.id) return
           setShared('playback', { status: 'ready', data, error: undefined })
-          setShared('quality', undefined)
+          // The viewer's rendition choice survives episode changes; it lands on
+          // sources[0] automatically when this episode does not offer it.
         })
         .catch((error) => {
           if (shared.state.current?.id === episode.id) setShared('playback', { status: 'error', data: undefined, error })
@@ -948,6 +999,22 @@ window.__ModuleLoader__.load({
       })
       video.addEventListener('error', () => {
         if (engine.key) failOnMedia()
+      })
+      // The native control bar is the only mute/volume UI. Mirror its changes
+      // into the shared state: otherwise the element is unmuted for this
+      // episode only, and the next source re-applies the default `muted`.
+      video.addEventListener('volumechange', () => {
+        const nowMuted = video.muted === true
+        if (nowMuted !== shared.state.muted) {
+          setShared('muted', nowMuted)
+          writeMuted(nowMuted)
+        }
+        const volume = Number.isFinite(video.volume) ? Math.min(1, Math.max(0, video.volume)) : 0
+        if (Math.abs(volume - shared.state.volume) > 0.0005) {
+          setShared('volume', volume)
+          volumeRef.current = volume
+          writeVolume(volume)
+        }
       })
       videoRef.current = video
       parkingLot().append(video)
@@ -1988,6 +2055,18 @@ window.__ModuleLoader__.load({
         if (account.status === 'loggedIn') loadFavorites()
       }, [account.status, loadFavorites])
 
+      // Opening the panel or switching its tab refreshes what it shows: the
+      // shelf and the cloud history also change in the official app.
+      React.useEffect(() => {
+        if (!showAccount || account.status !== 'loggedIn') return
+        if (accountTab === 'history') {
+          if (history.status !== 'loading') loadHistory()
+        } else if (favorites.status !== 'loading') {
+          loadFavorites()
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [showAccount, accountTab, account.status])
+
       React.useEffect(() => {
         if (!resendAt) {
           setResendLeft(0)
@@ -2155,7 +2234,9 @@ window.__ModuleLoader__.load({
         try {
           const body = await callApi('/favorite', { method: 'POST', body: JSON.stringify({ id: seriesId, add }) })
           setFavorites({ status: 'ready', items: body.items ?? [], error: undefined })
-          setAccountNotice(body.confirmed ? t(add ? 'favorite.added' : 'favorite.removed') : t('favorite.uncertain'))
+          if (!body.confirmed) setAccountNotice(t('favorite.uncertain'))
+          else if (!body.changed && !add) setAccountNotice(t('favorite.notThere'))
+          else setAccountNotice(t(add ? 'favorite.added' : 'favorite.removed'))
         } catch (error) {
           if (error?.code === 'AUTHENTICATION_REQUIRED') setAccount({ status: 'loggedOut', profile: undefined })
           setAccountNotice(error?.message ?? '')
@@ -2395,10 +2476,21 @@ window.__ModuleLoader__.load({
           if (found.loadingMore) return
           moreSearch().then((grew) => setPage(grew ? shownPage + 1 : 0))
         } else {
-          setPage(0)
-          fetchFeed(true)
-            .then((items) => setFeed({ status: 'ready', items, error: undefined }))
-            .catch(() => {})
+          // At the end of the list: continue the Host's discover cursor and
+          // show the page that the grow filled. Once the source is out (no new
+          // rows), wrap back to the first batch.
+          const before = pool.length
+          // Two source pages take a few seconds; keep the old grid visible but
+          // stop the button from firing a second grow.
+          setFeed((previous) => ({ ...previous, status: 'loading' }))
+          fetchFeed(true, true)
+            .then((items) => {
+              setFeed({ status: 'ready', items, error: undefined })
+              const next = items.filter((item) => item && item.id !== recommendation?.id)
+              if (next.length > before) setPage(Math.max(0, Math.ceil(next.length / PAGE) - 1))
+              else setPage(0)
+            })
+            .catch(() => setFeed((previous) => ({ ...previous, status: 'ready' })))
         }
       }
       const CHUNK = 50
@@ -2437,6 +2529,7 @@ window.__ModuleLoader__.load({
           setVolume(0.5)
           writeVolume(0.5)
         }
+        writeMuted(!muted)
         setMuted((value) => !value)
         // Muting is a volume change too, so it says so on the picture.
         setVolumeNotice(muted ? Math.round((volume || 0.5) * 100) : 0)
@@ -2449,7 +2542,10 @@ window.__ModuleLoader__.load({
         volumeRef.current = next
         setVolume(next)
         writeVolume(next)
-        if (next > 0) setMuted(false)
+        if (next > 0) {
+          setMuted(false)
+          writeMuted(false)
+        }
         // The notice is a percentage: the state is 0–1, the label is 0–100.
         setVolumeNotice(Math.round(next * 100))
         clearTimeout(volumeTimer.current)
@@ -3079,7 +3175,13 @@ window.__ModuleLoader__.load({
                             type: 'button',
                             className: 'hg-pill',
                             'aria-pressed': String(source.definition === activeSource?.definition),
-                            onClick: () => setQuality(source.definition),
+                            onClick: () => {
+                              setQuality(source.definition)
+                              writeQuality(source.definition)
+                              // A prefetched model was resolved for the old
+                              // rendition; let the next episode ask for this one.
+                              prefetched.clear()
+                            },
                           },
                           source.definition,
                         ),

@@ -188,6 +188,13 @@ export function apply(ctx, config = {}) {
   let clientPromise
   let games = []
   let gamesAt = 0
+  // The whole discovered pool, the cursor for its next page, and whether the
+  // service has nothing further. 换一批 asks for the next pages instead of
+  // cycling a fixed list, so the grid can keep going past the first batch.
+  let feedPool = new Map()
+  let feedCursor = ''
+  let feedDone = false
+  let feedGrowPromise
 
   const logger = ctx.logger ?? { info() {}, warn() {}, error() {} }
   const VENDOR_DIR = join(dirname(fileURLToPath(import.meta.url)), 'vendor')
@@ -223,6 +230,43 @@ export function apply(ctx, config = {}) {
   let accountLoad
 
   const isAccountId = (value) => typeof value === 'string' && /^[0-9]{1,30}$/.test(value)
+
+  /**
+   * The plugin's own registered device (anonymous.json). Account reads are fine
+   * on any device, but the video-shelf *write* is risk-checked: the fixed
+   * passport login device (1905892595378490) is shared by every client that
+   * logs in this way and is answered with 101144 HIT_SHARK_RULE
+   * ("追剧失败，请稍后再试"). A device registered through the normal app flow,
+   * such as this plugin's own anonymous one, writes fine with the same cookie.
+   */
+  async function registeredDevice() {
+    try {
+      const raw = JSON.parse(await readFile(profilePath, 'utf8'))
+      const deviceId = String(raw?.device_id_str ?? raw?.device?.device_id ?? '')
+      const installId = String(raw?.install_id_str ?? raw?.device?.iid ?? '')
+      if (!isAccountId(deviceId) || !isAccountId(installId)) return undefined
+      return { deviceId, installId, device: { device_id: deviceId, iid: installId } }
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * The anonymous profile is created by the first data request. A login done
+   * before any list has loaded would otherwise fall back to the fixed login
+   * device, which the shelf write path risk-rejects.
+   */
+  async function ensureRegisteredDevice(sdk) {
+    const registered = await registeredDevice()
+    if (registered) return registered
+    try {
+      // One discover page registers the anonymous device and writes the profile.
+      await sdk.discover({})
+    } catch {
+      // A failed warm-up leaves the login-device fallback in place.
+    }
+    return registeredDevice()
+  }
 
   function normalizeAccount(raw) {
     if (!raw || typeof raw !== 'object') return undefined
@@ -285,12 +329,23 @@ export function apply(ctx, config = {}) {
     await rm(accountPath, { force: true }).catch(() => {})
   }
 
-  const accountCredentials = (account) => ({
-    cookie: account.cookie,
-    deviceId: account.deviceId,
-    installId: account.installId,
-    device: account.device,
-  })
+  /**
+   * Account requests go out on the plugin's registered device whenever one
+   * exists; the login device stored in account.json is only a last resort
+   * (a shelf write on it is risk-rejected with 101144). Read per call so a
+   * device reset is picked up, and make sure a device exists before a write.
+   */
+  const accountCredentials = async (account, sdk) => {
+    const registered = sdk ? await ensureRegisteredDevice(sdk) : await registeredDevice()
+    const deviceId = registered?.deviceId ?? account.deviceId
+    const installId = registered?.installId ?? account.installId
+    return {
+      cookie: account.cookie,
+      deviceId,
+      installId,
+      device: registered?.device ?? account.device,
+    }
+  }
 
   const accountView = (account) => ({
     loggedIn: true,
@@ -319,6 +374,8 @@ export function apply(ctx, config = {}) {
       .filter((row) => isAccountId(String(row?.seriesId ?? '')))
       .map((row) => ({
         id: String(row.seriesId),
+        // 2 = 短剧；合集/单视频（3/4）取消收藏时要按原类型写回。
+        bookType: Number(row.bookType) || 2,
         title: String(row.title ?? '') || `剧集 ${row.seriesId}`,
         cover: typeof row.cover === 'string' ? row.cover : '',
         abstract: typeof row.abstract === 'string' ? row.abstract : '',
@@ -392,6 +449,9 @@ export function apply(ctx, config = {}) {
    */
   const mediaKeys = new Map()
   const mediaJobs = new Map()
+  // Rendition labels learned for episodes already decrypted on disk, so a
+  // cached episode offers its whole ladder without asking the source again.
+  const episodeLadders = new Map()
   const MEDIA_KEEP = 40
   const ffmpegBin =
     [
@@ -511,7 +571,10 @@ export function apply(ctx, config = {}) {
 
   async function decryptEpisode(episodeId, wanted) {
     const cached = await cachedEpisode(episodeId, wanted)
-    if (cached) return cached.file
+    // A pinned rendition that is not on disk must be decrypted, not silently
+    // replaced by whichever copy happens to be cached.
+    const explicit = Boolean(wanted && wanted !== 'auto')
+    if (cached && (!explicit || cached.tag === wanted)) return cached.file
     // Resolve first so the cache key names the rendition that actually got
     // picked: `auto` would otherwise store a second copy of the same file
     // under a `.best` alias next to the explicit `.1080p` one.
@@ -904,24 +967,46 @@ export function apply(ctx, config = {}) {
     if (existing.episodes === undefined && item.episode_count !== undefined) existing.episodes = item.episode_count
   }
 
+  /** One discover page into the pool; returns the cursor for the next page. */
+  async function discoverInto(sdk, pool, cursor) {
+    const page = await sdk.discover(cursor ? { cursor } : {})
+    for (const item of page?.items ?? []) mergeRows(pool, item)
+    return typeof page?.cursor === 'string' ? page.cursor : ''
+  }
+
+  /** The list the page shows: only full twelve-card rows until the source ends. */
+  function feedView() {
+    const rows = [...feedPool.values()].filter((row) => row.cover)
+    if (feedDone) return rows
+    const full = Math.floor(rows.length / 12) * 12
+    return full >= 12 ? rows.slice(0, full) : rows
+  }
+
   /**
-   * The drama list: the recommended feed first (it is ranked by heat and
-   * carries covers), then one page per configured search for anything else.
+   * The first drama list: several pages of the recommended feed (it is ranked
+   * by heat and carries covers), then one page per configured search for
+   * anything else. The cursor is kept so 换一批 can continue from here.
    */
   async function gather(sdk) {
-    const seen = new Map()
-    // Several pages of the recommended feed: enough for a few batches of
-    // twelve, every row with a cover.
+    const pool = new Map()
+    let cursor = ''
+    let done = false
+    // Every discover page is small and slow (~6 rows, ~2 s), so six pages is
+    // the cold-start budget. A full refresh runs in the background at boot.
     try {
-      for await (const item of sdk.discoverAll({}, { maxPages: 6 })) {
-        mergeRows(seen, item)
-        if (seen.size >= 48) break
+      for (let page = 0; page < 6; page += 1) {
+        cursor = await discoverInto(sdk, pool, cursor)
+        if (!cursor) {
+          done = true
+          break
+        }
+        if (pool.size >= 48) break
       }
     } catch (error) {
-      if (error?.code !== 'ANONYMOUS_LIMITED' && seen.size === 0) throw error
+      if (error?.code !== 'ANONYMOUS_LIMITED' && pool.size === 0) throw error
     }
     for (const term of readConfig().searchTerms) {
-      if (seen.size >= 24) break
+      if (pool.size >= 24) break
       let page
       try {
         page = await sdk.search(term, {})
@@ -929,12 +1014,30 @@ export function apply(ctx, config = {}) {
         if (error?.code !== 'ANONYMOUS_LIMITED') throw error
         continue
       }
-      for (const item of page?.items ?? []) mergeRows(seen, item)
+      for (const item of page?.items ?? []) mergeRows(pool, item)
     }
-    // Pros at the top, then the feed's own order without the search extras.
-    const rows = [...seen.values()]
-    const featured = rows.filter((row) => row.cover).slice(0, 48)
-    return featured.length >= 12 ? featured : rows.slice(0, 48)
+    return { pool, cursor, done }
+  }
+
+  /**
+   * Pull the next discover pages for 换一批. Stops as soon as a full batch of
+   * twelve new rows can be shown, so each click costs about two source pages.
+   */
+  async function feedGrow(sdk) {
+    const before = feedView().length
+    try {
+      for (let page = 0; page < 4 && !feedDone; page += 1) {
+        feedCursor = await discoverInto(sdk, feedPool, feedCursor)
+        if (!feedCursor) feedDone = true
+        if (feedView().length - before >= 12) break
+      }
+    } catch (error) {
+      if (error?.code !== 'ANONYMOUS_LIMITED') throw error
+      // A limited anonymous device rotates on the next data request.
+    }
+    games = feedView()
+    gamesAt = Date.now()
+    return games.length - before
   }
 
   /** Posters looked up for search results, by series id. */
@@ -946,9 +1049,12 @@ export function apply(ctx, config = {}) {
     refreshing ??= (async () => {
       try {
         const sdk = await client()
-        const items = await gather(sdk)
-        if (items.length > 0) {
-          games = items
+        const { pool, cursor, done } = await gather(sdk)
+        if (pool.size > 0) {
+          feedPool = pool
+          feedCursor = cursor
+          feedDone = done
+          games = feedView()
           gamesAt = Date.now()
         }
       } catch (error) {
@@ -1267,11 +1373,12 @@ export function apply(ctx, config = {}) {
         } catch (error) {
           throw Object.assign(new Error(error?.message ?? '登录态没有通过红果验证'), { status: 502, code: error?.code })
         }
+        const registered = await ensureRegisteredDevice(sdk)
         const account = {
           cookie: credentials.cookie,
-          deviceId: credentials.deviceId,
-          installId: credentials.installId,
-          device: { device_id: credentials.deviceId, iid: credentials.installId },
+          deviceId: registered?.deviceId ?? credentials.deviceId,
+          installId: registered?.installId ?? credentials.installId,
+          device: registered?.device ?? { device_id: credentials.deviceId, iid: credentials.installId },
           profile: { id: profile.id, nickname: profile.nickname, avatar: profile.avatarUrl ?? '' },
         }
         await saveAccount(account)
@@ -1293,7 +1400,7 @@ export function apply(ctx, config = {}) {
         const account = await requireAccount()
         const sdk = await client()
         try {
-          return { items: favoriteRows(await sdk.accountFavorites(accountCredentials(account))) }
+          return { items: favoriteRows(await sdk.accountFavorites(await accountCredentials(account, sdk))) }
         } catch (error) {
           if (isAuthFailure(error)) await forgetAccount()
           throw error
@@ -1306,7 +1413,7 @@ export function apply(ctx, config = {}) {
         const account = await requireAccount()
         const sdk = await client()
         try {
-          const rows = await sdk.accountHistory(accountCredentials(account))
+          const rows = await sdk.accountHistory(await accountCredentials(account, sdk))
           return {
             items: (rows ?? []).map((row) => ({
               id: String(row?.seriesId ?? ''),
@@ -1339,15 +1446,18 @@ export function apply(ctx, config = {}) {
         try {
           const account = await requireAccount()
           const sdk = await client()
-          const before = favoriteRows(await sdk.accountFavorites(accountCredentials(account)))
+          const credentials = await accountCredentials(account, sdk)
+          const before = favoriteRows(await sdk.accountFavorites(credentials))
           if (before.some((row) => row.id === id) === body.add) {
             return { changed: false, confirmed: true, items: before }
           }
           // 写入不重试：code 0 只是受理，结果以再次读取的收藏列表为准。
-          await sdk.accountSetFavorite(accountCredentials(account), id, body.add)
+          // 取消收藏按书架条目的原始 book_type 写回，混合书架不会删错类型。
+          const row = before.find((item) => item.id === id)
+          await sdk.accountSetFavorite(credentials, id, body.add, row?.bookType ?? 2)
           let after
           try {
-            after = favoriteRows(await sdk.accountFavorites(accountCredentials(account)))
+            after = favoriteRows(await sdk.accountFavorites(credentials))
           } catch (error) {
             if (isAuthFailure(error)) await forgetAccount()
             throw Object.assign(new Error('收藏写入已送出，但确认读取失败；不会自动重试，请稍后刷新核对'), { status: 502, code: error?.code })
@@ -1385,18 +1495,30 @@ export function apply(ctx, config = {}) {
           return { items: hgGames }
         })
       }
+      const wantsMore = url.searchParams.get('more') === '1'
       return json(async () => {
-        if (games.length > 0 && Date.now() - gamesAt < 15 * 60_000) return { items: games }
+        if (wantsMore) {
+          // 换一批 at the end of the list: continue the discover cursor and
+          // answer with the grown list. One grow is shared by double clicks.
+          const sdk = await client()
+          feedGrowPromise ??= feedGrow(sdk).finally(() => {
+            feedGrowPromise = undefined
+          })
+          await feedGrowPromise
+          if (games.length === 0) throw Object.assign(new Error('暂时拿不到剧集列表'), { code: 'UNAVAILABLE' })
+          return { items: games, more: !feedDone }
+        }
+        if (games.length > 0 && Date.now() - gamesAt < 15 * 60_000) return { items: games, more: !feedDone }
         // A list built a moment ago is good enough while a refresh runs: the
         // SDK is slow on a cold device, and the page must not wait for it twice.
         if (games.length > 0) {
           refreshFeed()
-          return { items: games }
+          return { items: games, more: !feedDone }
         }
         // A warm-up already running answers this request too.
         await refreshFeed()
         if (games.length === 0) throw Object.assign(new Error('暂时拿不到剧集列表'), { code: 'UNAVAILABLE' })
-        return { items: games }
+        return { items: games, more: !feedDone }
       })
     }
 
@@ -1527,8 +1649,44 @@ export function apply(ctx, config = {}) {
         }
         // A decrypted copy already on disk plays even while the source is
         // refusing play models: no device, no key, no network.
-        const cached = await cachedEpisode(episodeId, url.searchParams.get('q') ?? readConfig().quality)
+        const requested = url.searchParams.get('quality') ?? url.searchParams.get('q') ?? readConfig().quality
+        const cached = await cachedEpisode(episodeId, requested)
+        const byPixels = (a, b) =>
+          (Number(b.width) || 0) * (Number(b.height) || 0) - (Number(a.width) || 0) * (Number(a.height) || 0)
         if (cached) {
+          // The decryptor caches the rendition that was played first (`auto`
+          // = 1080p), so a shelf hit usually has a single file. Offer the whole
+          // ladder again — every rendition decrypts on demand through /media —
+          // but never stall a cached episode behind the network: the answer is
+          // asked once per episode per session and learned for later opens.
+          let tags = cached.tags
+          if (tags.length === 1) {
+            let definitions = episodeLadders.get(episodeId)
+            if (!definitions) {
+              const pending = loadStream(episodeId)
+                .then((resolved) => {
+                  const files = (resolved.playback?.streams ?? [])
+                    .filter((stream) => stream.url && !stream.hls && !stream.dash)
+                    .sort(byPixels)
+                  const list = [...new Set(files.map((stream) => stream.definition).filter(Boolean))]
+                  // Remember even a one-entry ladder: otherwise every open of a
+                  // single-rendition episode asks the source again.
+                  if (list.length > 0) {
+                    if (episodeLadders.size >= 64) episodeLadders.delete(episodeLadders.keys().next().value)
+                    episodeLadders.set(episodeId, list)
+                  }
+                  return list
+                })
+                .catch(() => undefined)
+              definitions = await Promise.race([
+                pending,
+                new Promise((resolve) => setTimeout(() => resolve(undefined), 1500)),
+              ])
+            }
+            if (definitions?.length > 1) {
+              tags = [cached.tag, ...definitions.filter((definition) => definition !== cached.tag)]
+            }
+          }
           return {
             episodeId,
             seriesId,
@@ -1537,7 +1695,7 @@ export function apply(ctx, config = {}) {
             decrypted: true,
             cached: true,
             quality: cached.tag,
-            sources: cached.tags.map((tag) => ({
+            sources: tags.map((tag) => ({
               definition: tag,
               kind: 'file',
               url: `${ROUTE_PREFIX}/media?episode=${encodeURIComponent(episodeId)}&q=${encodeURIComponent(tag)}`,
@@ -1553,7 +1711,7 @@ export function apply(ctx, config = {}) {
         const chosen = ordered[0]
         if (!chosen) throw Object.assign(new Error('没有可用的清晰度'), { code: 'CONTENT_UNAVAILABLE' })
         const access = await proxyStream(chosen.url)
-        const wanted = url.searchParams.get('quality') ?? readConfig().quality
+        const wanted = url.searchParams.get('quality') ?? url.searchParams.get('q') ?? readConfig().quality
         const wantedFile = chooseStream(streams.filter((stream) => kindOf(stream) === 'file'), wanted)
         const fileStream = wantedFile ?? pick('file')
         const decryptable =
@@ -1566,8 +1724,6 @@ export function apply(ctx, config = {}) {
           // whole ladder and let the player's own picker switch between them.
           // The chosen rendition goes first: the Client falls back to
           // `sources[0]` whenever no explicit quality has been picked yet.
-          const byPixels = (a, b) =>
-            (Number(b.width) || 0) * (Number(b.height) || 0) - (Number(a.width) || 0) * (Number(a.height) || 0)
           const rest = streams.filter((stream) => kindOf(stream) === 'file').sort(byPixels)
           // Put the chosen rendition first rather than sorting it there: a
           // comparator cannot express "a wins" without breaking the sort for
@@ -1589,6 +1745,20 @@ export function apply(ctx, config = {}) {
             })),
           }
         }
+        // A `file` model can carry several renditions; `ordered` keeps one per
+        // kind, which collapsed the quality row to a single pill. Keep every
+        // file rendition (best first) plus one stream per streaming kind.
+        const fileStreams = streams.filter((stream) => kindOf(stream) === 'file').sort(byPixels)
+        const exposed = []
+        const seen = new Set()
+        for (const stream of STREAM_PREFERENCE.flatMap((kind) =>
+          kind === 'file' ? fileStreams : [pick(kind)].filter(Boolean),
+        )) {
+          const key = `${kindOf(stream)}:${stream.definition}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          exposed.push(stream)
+        }
         return {
           episodeId: playback.episode_id,
           seriesId,
@@ -1599,7 +1769,7 @@ export function apply(ctx, config = {}) {
           // Protected (DRM) streams are handed to the MediaSource players in the
           // page, which demux and supply the coded frames to the browser
           // decoder; the content key itself never reaches the page.
-          sources: ordered.map((stream) => ({
+          sources: exposed.map((stream) => ({
             definition: stream.definition,
             kind: kindOf(stream),
             url: `${ROUTE_PREFIX}/stream?u=${encodeURIComponent(stream.url)}`,
