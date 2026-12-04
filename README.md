@@ -57,7 +57,6 @@ dsh plugin add github:sssdex/dsh-hongguo
 | 来源切换 | 备用片源（hghub）只提供原推荐流；切到备用片源时分类与热播标签自动收起 |
 | 播放历史 | 记住每部剧看到第几集、第几秒；`观看历史` 按钮点开后一键续播，可单条移除 |
 | 左侧栏底部 | `短剧` 按钮，一键打开播放器 |
-| 输入框上方 | Agent 运行时出现浮框：3 部剧可直接点开，`更多…` 打开播放器；当前页面已显示播放器时不出现 |
 | 任务完成 | Agent 从运行变为空闲时自动暂停正在播放的短剧，并在画面上提示 |
 | 侧边栏引导页 | 一个 `摸鱼短剧` 入口卡片 |
 | 播放器 | 画面内控制条、倍速选择（0.5–2×）、画中画、全屏、自动连播下一集、续播提示；全屏按钮在播放且鼠标不动时自动淡出，动一下就回来 |
@@ -93,7 +92,7 @@ dsh plugin add github:sssdex/dsh-hongguo
 
 - **Host 半（`index.js`）**：加载 openhongguo SDK、维护匿名设备档案，提供同源路由 `/api/hongguo/{feed,series,play,danmaku,search,filters,browse,rank,media,stream,hghub-manifest,config,open,running}`、登录与收藏路由 `/api/hongguo/{account,login/send,login/verify,logout,favorites,history,favorite}`、`/api/hongguo/cover`、`/api/hongguo/vendor` 与 `/api/hongguo/window`（浏览器里的播放页）。启动时预先拉取剧集列表。CDN 只提供 HEIC 封面，Host 用 `sips`（macOS）或 `ffmpeg`（其他平台）转成 JPEG 并缓存。
 - **备用片源（`sdk/hghub/`）**：一份不依赖第三方包的客户端，见 [`sdk/hghub/README.md`](sdk/hghub/README.md)。它按 [Minireel/HGhub](https://github.com/Minireel/HGhub) 的做法对接「单一信封接口」：站点把全部 `/api/**` 收敛成一个 `POST /api/edge/request`，客户端只往里填 `path`——不签名、不登录、也不建任何设备档案。默认片源仍是红果，`source: hghub` 才切过去。
-- **Client 半（`client.js`）**：注册侧边栏标签页类型 `hongguo`、侧栏底部按钮、`conversation.input.dock` 里的等待提示、弹幕引擎与设置面板、列表页的推荐/热播/分类切换与筛选芯片，以及把播放交给浏览器的 ↗ 按钮。
+- **Client 半（`client.js`）**：注册侧边栏标签页类型 `hongguo`、侧栏底部按钮、`conversation.input.dock` 里的收工自动暂停、弹幕引擎与设置面板、列表页的推荐/热播/分类切换与筛选芯片，以及把播放交给浏览器的 ↗ 按钮。
 - **播放页（`standalone/`）**：一个不依赖 DSH React 运行时的页面（`index.html` + `app.js` + `app.css`），只调用上面那些同源路由；播放位置与音量写在与边栏相同的 localStorage 记录里，两边互通。
 
 ## 播放与解密
@@ -184,7 +183,6 @@ Host 会先请求一次推荐页把设备注册出来。
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
-| `autoPrompt` | `true` | Agent 运行时是否显示提示 |
 | `panelWidth` | `480` | 播放器标签页的默认宽度（px） |
 | `source` | `hongguo` | 默认片源：`hongguo`（红果）或 `hghub`（备用）。单条请求可用 `?source=` 覆盖 |
 | `profilePath` | 插件数据目录 | 匿名设备档案文件；删除即更换设备。账号登录态固定存在同目录的 `account.json` |

@@ -43,7 +43,6 @@ export const name = 'dsh-hongguo'
  */
 function configSchema(z, DEFAULTS) {
   return z.object({
-    autoPrompt: z.boolean().default(DEFAULTS.autoPrompt),
     panelWidth: z.number().step(1).min(320).max(960).default(DEFAULTS.panelWidth),
     source: z.union(['hongguo', 'hghub']).default(DEFAULTS.source),
     quality: z.union(['auto', '360p', '480p', '540p', '720p', '1080p']).default(DEFAULTS.quality),
@@ -58,9 +57,9 @@ function configSchema(z, DEFAULTS) {
  * the wrong type falls back to the default instead of failing activation.
  */
 export async function reflectConfig(raw = {}) {
-  const DEFAULTS = { autoPrompt: true, panelWidth: 480, source: 'hongguo', quality: 'auto', searchTerms: ['总裁', '重生', '逆袭'] }
+  const DEFAULTS = { panelWidth: 480, source: 'hongguo', quality: 'auto', searchTerms: ['总裁', '重生', '逆袭'] }
   const input = Object.fromEntries(
-    Object.entries(raw ?? {}).filter(([key]) => ['autoPrompt', 'panelWidth', 'source', 'quality', 'profilePath', 'searchTerms'].includes(key)),
+    Object.entries(raw ?? {}).filter(([key]) => ['panelWidth', 'source', 'quality', 'profilePath', 'searchTerms'].includes(key)),
   )
   let value
   try {
@@ -70,7 +69,6 @@ export async function reflectConfig(raw = {}) {
     if (result?.issues) throw new Error(result.issues.map((issue) => issue.message).join('; '))
   } catch (error) {
     value = { ...DEFAULTS }
-    if (typeof input.autoPrompt === 'boolean') value.autoPrompt = input.autoPrompt
     if (Number.isFinite(input.panelWidth)) value.panelWidth = Math.min(960, Math.max(320, Math.round(input.panelWidth)))
     if (input.source === 'hghub' || input.source === 'hongguo') value.source = input.source
     if (typeof input.quality === 'string') value.quality = input.quality
@@ -179,7 +177,7 @@ export function apply(ctx, config = {}) {
   const settings = reflectConfig(config)
   let resolved
   const ready = settings.then((value) => (resolved = value))
-  const readConfig = () => ({ autoPrompt: true, panelWidth: 480, source: 'hongguo', quality: 'auto', searchTerms: ['总裁', '重生', '逆袭'], ...(resolved ?? config) })
+  const readConfig = () => ({ panelWidth: 480, source: 'hongguo', quality: 'auto', searchTerms: ['总裁', '重生', '逆袭'], ...(resolved ?? config) })
   const dataDir = process.env.DSH_PLUGIN_DATA_DIR
     ? join(process.env.DSH_PLUGIN_DATA_DIR, 'dsh-hongguo')
     : join(homedir(), '.dsh', 'plugin-data', 'dsh-hongguo')
@@ -1601,7 +1599,6 @@ export function apply(ctx, config = {}) {
       return json(async () => {
         const current = readConfig()
         return {
-          autoPrompt: current.autoPrompt,
           panelWidth: current.panelWidth,
           source: current.source,
           quality: current.quality,

@@ -2,9 +2,9 @@
  * dsh-hongguo — Client half.
  *
  * Registers one right-Sidebar tab type (`kind: 'hongguo'`) that plays a
- * short drama, a small button in the sidebar foot that opens it, and an
- * ambient prompt under the composer that invites the user to open the player
- * while the agent is running. All network work — search, episodes, play models
+ * short drama, a small button in the sidebar foot that opens it, and a
+ * headless watcher in the composer's dock that pauses playback when the agent
+ * finishes. All network work — search, episodes, play models
  * — stays in the Host half; this module only calls the same-origin routes it
  * serves.
  */
@@ -31,16 +31,7 @@ window.__ModuleLoader__.load({
       'player.pip': '画中画',
       'guide.title': '摸鱼短剧',
       'guide.description': '在边栏里看一部短剧，陪 Agent 一起干活',
-      'prompt.title': 'Agent 干活中，刷一集？',
-      'prompt.body': '等待的时间里，挑一部短剧放进右侧边栏，边看边等。',
-      'prompt.chip': '边等边看 · 任务结束自动暂停',
-      'prompt.hint': 'Agent 正在干活，挑一部短剧放到右侧边栏，边看边等。',
-      'prompt.collapse': '收起',
-      'prompt.expand': '展开',
-      'prompt.action': '调出短剧',
-      'prompt.dismiss': '不用了',
       'player.refresh': '换一批',
-      'player.more': '更多…',
       'player.back': '返回列表',
       'player.loading': '加载中…',
       'player.episodes': '共 {count} 集',
@@ -163,16 +154,7 @@ window.__ModuleLoader__.load({
       'player.pip': 'Picture in picture',
       'guide.title': 'Drama Break',
       'guide.description': 'Watch a short drama beside the Agent while it works',
-      'prompt.title': 'Agent working — squeeze in an episode?',
-      'prompt.body': 'Pick a short drama for the right Sidebar and watch while you wait.',
-      'prompt.chip': 'Watch while you wait · pauses on finish',
-      'prompt.hint': 'The agent is working — park a short drama in the right Sidebar and watch while you wait.',
-      'prompt.collapse': 'Hide',
-      'prompt.expand': 'Show',
-      'prompt.action': 'Open the player',
-      'prompt.dismiss': 'Not now',
       'player.refresh': 'Refresh',
-      'player.more': 'More…',
       'player.back': 'Back to list',
       'player.loading': 'Loading…',
       'player.episodes': '{count} episodes',
@@ -450,21 +432,6 @@ window.__ModuleLoader__.load({
 .hg-chip{appearance:none;display:flex;align-items:center;gap:6px;margin:0 auto 6px;padding:4px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer;}
 .hg-chip:hover{color:var(--dsw-alias-label-primary);}
 .hg-chip:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px;}
-.hg-prompt{display:flex;align-items:center;gap:6px;margin:0 auto 6px;padding:4px 6px 4px 10px;width:fit-content;max-width:100%;justify-content:center;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);font-size:12px;color:var(--dsw-alias-label-primary);line-height:1.35;}
-.hg-prompt-body{min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;}
-.hg-prompt-title{font-weight:500;white-space:nowrap;font-size:12px;}
-.hg-prompt-hint{color:var(--dsw-alias-label-secondary);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1;}
-.hg-prompt .hg-picks{margin:0;}
-.hg-prompt .hg-pick{padding:2px 8px;font-size:11px;max-width:104px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:inline-block;}
-.hg-prompt .hg-btn.primary{padding:4px 10px;font-size:11px;border-radius:6px;}
-.hg-prompt-actions{display:flex;align-items:center;gap:2px;flex:none;}
-.hg-prompt .hg-dismiss{appearance:none;border:0;background:none;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:14px;line-height:1;padding:2px 4px;border-radius:4px;flex:none;}
-.hg-prompt .hg-dismiss:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);}
-
-.hg-picks{display:flex;gap:4px;flex-wrap:wrap;align-items:center;}
-.hg-prompt .hg-pick{appearance:none;display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;cursor:pointer;}
-.hg-prompt .hg-pick:hover{border-color:var(--dsw-alias-brand-primary);}
-.hg-prompt .hg-pick.more{color:var(--dsw-alias-label-secondary);}
 @keyframes hg-pulse{0%,100%{opacity:1}50%{opacity:.25}}
 .hg-account{margin-bottom:12px;padding:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);}
 .hg-account-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 8px 4px;font-size:12px;font-weight:600;}
@@ -641,16 +608,11 @@ window.__ModuleLoader__.load({
       return `source=${encodeURIComponent(source)}`
     }
 
-    /** Last drama list, so the door prompt can name one without a round trip. */
-    let feedCache = { at: 0, items: [], source: '' }
-
-    /** The Host's drama list, cached for a minute per source. */
-    async function fetchFeed(force, more) {
+    /** The Host's drama list; `more` asks the feed cursor for its next page. */
+    async function fetchFeed(more) {
       const source = preferredSource
-      if (!force && feedCache.items.length > 0 && feedCache.source === source && Date.now() - feedCache.at < 60_000) return feedCache.items
       const body = await callApi(`/feed?${sourceQuery(source)}${more ? '&more=1' : ''}`)
-      feedCache = { at: Date.now(), items: body.items ?? [], source }
-      return feedCache.items
+      return body.items ?? []
     }
 
     /** Episode list for one drama; failures on a rotated device are retried once. */
@@ -2422,9 +2384,9 @@ window.__ModuleLoader__.load({
         openSeriesRef.current({ id: requestedId, title: typeof requested?.title === 'string' ? requested.title : undefined })
       }, [requestedId])
 
-      // A drama named by the navigation params (the running prompt's quick pick)
-      // opens directly once its list request has settled; a later navigation
-      // with the same revision is ignored.
+      // A drama named by the navigation params opens directly once its list
+      // request has settled; a later navigation with the same revision is
+      // ignored.
       // Load one episode's play model and start it, optionally at a position
       // remembered from an earlier viewing.
       const playEpisode = playEpisodeShared
@@ -2807,7 +2769,7 @@ window.__ModuleLoader__.load({
           // Two source pages take a few seconds; keep the old grid visible but
           // stop the button from firing a second grow.
           setFeed((previous) => ({ ...previous, status: 'loading' }))
-          fetchFeed(true, true)
+          fetchFeed(true)
             .then((items) => {
               setFeed({ status: 'ready', items, error: undefined })
               const next = items.filter((item) => item && item.id !== recommendation?.id)
@@ -3747,6 +3709,9 @@ window.__ModuleLoader__.load({
 
       render() {
         if (this.state.failed) {
+          // A headless entry (the dock watcher) has nothing to show, so a
+          // render failure stays silent instead of drawing an error card.
+          if (this.props.silent) return null
           return h(
             'div',
             { className: 'hg-error' },
@@ -3896,51 +3861,22 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Ambient prompt for the drama player, rendered in the composer's dock.
+     * Headless dock entry: pauses the drama when the agent's task finishes.
      *
-     * While the agent runs it offers the wait as viewing time; when the player
-     * is already docked on screen it turns into the player surface itself, so
-     * the drama stays visible underneath the conversation. `shouldHide` (a
-     * standard prop) is honoured because the dock also renders during read-only
-     * states, where this card would repeat what is already on screen.
+     * The composer's dock is the one always-mounted view that receives the
+     * session status, so the watcher rides along with it and renders nothing.
+     * `shouldHide` is deliberately ignored: it only gates dock UI, not the
+     * pause-on-finish behaviour.
      */
-    /** Dock entry: the prompt, isolated so a failure there never affects the tab. */
-    function DockPrompt(props) {
-      return h(Area, { name: 'dock', children: h(RunningPrompt, props) })
+    function DockAutoPause(props) {
+      // Keyed by session so a failed watcher does not stay failed after the
+      // conversation switches, and the previous session's running flag is
+      // never mistaken for this one's.
+      return h(Area, { name: 'dock', silent: true, key: props.sessionId ?? 'dock', children: h(AutoPauseWatcher, props) })
     }
 
-    function RunningPrompt({ sessionId, useSessionStatus, shouldHide }) {
-      const t = useTranslate()
+    function AutoPauseWatcher({ sessionId, useSessionStatus }) {
       const status = useSessionStatus ? useSessionStatus((snapshot) => (sessionId ? snapshot.get(sessionId) : undefined)) : undefined
-      // No panel read here: outside its own panel the hook already collapses to
-      // an inert reader, and a throwing read must not take the card down.
-      const sidebar = pluginCtx?.get('sidebarRight')
-      const [dismissed, setDismissed] = React.useState(false)
-      const [docked, setDocked] = React.useState(false)
-      const [picks, setPicks] = React.useState([])
-      const [busy, setBusy] = React.useState(false)
-      const [error, setError] = React.useState(undefined)
-
-      // Follow the column's own controllers: is the drama docked, and pumped.
-      React.useEffect(() => {
-        if (!sidebar) return undefined
-        // The controller's tab list spans every session, so it cannot tell
-        // whether *this* view shows the player. What is on screen can: a
-        // mounted, visible player in this page.
-        const read = () => {
-          const root = document.querySelector('.hg-root:not(.compact)')
-          const visible = Boolean(root && root.offsetParent !== null && root.getClientRects().length > 0)
-          setDocked(visible)
-        }
-        read()
-        const unsubscribe = sidebar.openTabs?.subscribe?.(read)
-        const timer = setInterval(read, 800)
-        return () => {
-          unsubscribe?.()
-          clearInterval(timer)
-        }
-      }, [sidebar])
-
       const running = status?.running === true
 
       // A finished task pauses whatever was playing, and says so inside the
@@ -3955,66 +3891,7 @@ window.__ModuleLoader__.load({
         }
       }, [running])
 
-      // A quick pick list, only while an invitation could actually be shown.
-      React.useEffect(() => {
-        if (!running || docked || dismissed) return undefined
-        fetchFeed(false)
-          .then((items) => {
-            if (items.length > 0) setPicks(items.slice(0, 3))
-          })
-          .catch(() => {})
-      }, [running, docked, dismissed])
-
-      // The dock also renders during read-only states; the card must not.
-      if (typeof shouldHide === 'function' && shouldHide()) return null
-      if (dismissed) return null
-      // Only while the agent works: the wait is what the drama fills.
-      if (!running) return null
-      // The player is already on screen: nothing to invite.
-      if (docked) return null
-      // The invitation: one line of copy, up to three dramas to start now, and
-      // the way into the full player.
-      return h(
-        'div',
-        { className: 'hg-prompt', role: 'status' },
-        h(
-          'div',
-          { className: 'hg-prompt-body' },
-          h('div', { className: 'hg-prompt-title' }, t('prompt.title')),
-          error ? h('div', { className: 'hg-prompt-hint' }, t('player.error').replace('{message}', error)) : null,
-          h(
-            'div',
-            { className: 'hg-picks' },
-            picks.map((item) => h('button', { key: item.id, type: 'button', className: 'hg-pick', onClick: () => pick(item) }, item.title ?? item.id)),
-            h('button', { type: 'button', className: 'hg-pick more', onClick: openAll }, t('player.more')),
-          ),
-        ),
-        h(
-          'div',
-          { className: 'hg-prompt-actions' },
-          h('button', { type: 'button', className: 'hg-dismiss', 'aria-label': t('prompt.dismiss'), onClick: () => setDismissed(true) }, '\u00d7'),
-        ),
-      )
-
-      /** Open the player on its list. */
-      function openAll() {
-        openDrama(pluginCtx)
-        setDismissed(true)
-      }
-
-      async function pick(item) {
-        if (busy) return
-        setBusy(true)
-        setError(undefined)
-        try {
-          openDrama(pluginCtx, { series: { id: item.id, title: item.title } })
-          setDismissed(true)
-        } catch (caught) {
-          setError(caught?.message ?? String(caught))
-        } finally {
-          setBusy(false)
-        }
-      }
+      return null
     }
 
     return {
@@ -4096,10 +3973,10 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('sidebar.footer.action', () =>
           ctx.slots.register({ name: 'sidebar.footer.action', id: 'hongguo', order: 10, label: () => translate('button.label') }, FooterButton),
         )
-        // Above the composer card, not below it: the invitation belongs with
-        // the input, where the user is already looking while the agent works.
+        // The dock renders during every conversation view and carries the
+        // session status, which is what the pause-on-finish watcher needs.
         ctx.slots.inject('conversation.input.dock', () =>
-          ctx.slots.register({ name: 'conversation.input.dock', id: 'hongguo-prompt', order: 30 }, DockPrompt),
+          ctx.slots.register({ name: 'conversation.input.dock', id: 'hongguo-autopause', order: 30 }, DockAutoPause),
         )
       },
     }
