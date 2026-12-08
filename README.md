@@ -1,5 +1,8 @@
 # dsh-hongguo · 摸鱼短剧
 
+[![npm](https://img.shields.io/badge/npm-%40jiyicell%2Fdsh--hongguo-CB3837)](https://www.npmjs.com/package/@jiyicell/dsh-hongguo)
+[![license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/sssdex/dsh-hongguo/blob/main/LICENSE)
+
 在 [DeepSeek Harness](https://github.com/deepseek-ai) 的右侧边栏里看红果短剧：Agent 干活的时候，把一部短剧调出来一起看。
 
 本仓库是 [frostming/dsh-hongguo](https://github.com/frostming/dsh-hongguo) 的个人加强版，在上游基础上补了**平台官方弹幕**、**分类与热播榜**、**手机号登录**、**收藏与云端观看历史**，并把内置的 `openhongguo` SDK 换成修好播放签名、加入账号协议的本地构建。
@@ -7,6 +10,12 @@
 数据来自 [openhongguo](https://github.com/beilunyang/openhongguo)（第三方短剧平台的非官方 SDK，匿名设备即可播放）。登录可选，登录态只保存在本机。请仅用于个人学习与研究，内容版权归权利人所有。
 
 ## 安装
+
+```sh
+dsh plugin --profile web add @jiyicell/dsh-hongguo
+```
+
+也可以直接从 GitHub 装（内容相同，适合想跟仓库最新提交的人）：
 
 ```sh
 dsh plugin add github:sssdex/dsh-hongguo
@@ -17,33 +26,33 @@ dsh plugin add github:sssdex/dsh-hongguo
 - Node.js ≥ 20；
 - **ffmpeg** 在 `PATH` 里 —— 红果片源是 CENC 加密的 HEVC，Host 用它解密重封装；没有 ffmpeg 就播不了（见[播放与解密](#播放与解密)）。Windows：`winget install Gyan.FFmpeg`；macOS：`brew install ffmpeg`。
 
-> npm 上的 `dsh-hongguo` 既不是本插件也不是上游，请按上面的 GitHub 地址安装。
+> **为什么包名带 scope**：npm 上光秃秃的 `dsh-hongguo` 是别人在 2026-10-09 占的占位包（0.0.1，与本插件和上游都无关），拿不回来，所以本插件发布为 `@jiyicell/dsh-hongguo`。安装时用完整包名，不要写 `dsh-hongguo`。
 
 插件默认在右侧边栏出现 `摸鱼短剧` 标签页，左侧栏底部也有一个 `短剧` 按钮。配置项写在 `cordis.patch.yml` 的 `hongguo` 行里（见[配置](#配置)）。
 
-本插件正在提交 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 索引（该列表要求仓库创建满 1 天）；收录之后就能在 DSH 插件市场（dsh-market）里搜 `dsh-hongguo` 直接安装。
+已收录进 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 索引，在 DSH 插件市场（dsh-market）里搜 `dsh-hongguo` 即可看到条目与 npm 下载量。
 
 ## 截图
 
 **剧集列表**：顶部推荐一部没看过的热门剧，下面每页 12 部，`换一批` 沿推荐流继续加载；`观看历史` 点开才显示。列表页顶部还有 `推荐 / 热播 / 真人剧 / 漫剧 / AI 剧` 五个入口，截图里是推荐流。
 
-![剧集列表](docs/home.webp)
+![剧集列表](https://raw.githubusercontent.com/sssdex/dsh-hongguo/main/docs/home.webp)
 
 **分类浏览**：真人剧 / 漫剧 / AI 剧各自带题材芯片；「筛选」展开设定、背景、排序、受众、上线时间等条件，列表底部「加载更多」沿游标继续取。
 
-![分类浏览](docs/browse.webp)
+![分类浏览](https://raw.githubusercontent.com/sssdex/dsh-hongguo/main/docs/browse.webp)
 
 **热播榜**：全部 / 系列剧 / 漫剧 / 真人剧 / AI 剧，再切推荐榜、热播榜、新剧榜、热搜榜等；卡片左上角是名次，副标题是热度。
 
-![热播榜](docs/rank.webp)
+![热播榜](https://raw.githubusercontent.com/sssdex/dsh-hongguo/main/docs/rank.webp)
 
 **播放器与弹幕**：画面按视频比例自适应，平台官方弹幕按播放时间滚动，点赞多的带 `100+` 徽章；下方是画质与选集（50 集一段）。标题栏的 ↗ 把这一集交给浏览器里的播放页，切对话也不会断。
 
-![播放器](docs/player.webp)
+![播放器](https://raw.githubusercontent.com/sssdex/dsh-hongguo/main/docs/player.webp)
 
 **弹幕设置**：显示区域、字号、字体（黑体/宋体/楷体/鸿蒙）、透明度、速度、特效、密度，设置存在浏览器里。
 
-![弹幕设置](docs/settings.webp)
+![弹幕设置](https://raw.githubusercontent.com/sssdex/dsh-hongguo/main/docs/settings.webp)
 
 ## 功能
 
@@ -91,7 +100,7 @@ dsh plugin add github:sssdex/dsh-hongguo
 ## 结构
 
 - **Host 半（`index.js`）**：加载 openhongguo SDK、维护匿名设备档案，提供同源路由 `/api/hongguo/{feed,series,play,danmaku,search,filters,browse,rank,media,stream,hghub-manifest,config,open,running}`、登录与收藏路由 `/api/hongguo/{account,login/send,login/verify,logout,favorites,history,favorite}`、`/api/hongguo/cover`、`/api/hongguo/vendor` 与 `/api/hongguo/window`（浏览器里的播放页）。启动时预先拉取剧集列表。CDN 只提供 HEIC 封面，Host 用 `sips`（macOS）或 `ffmpeg`（其他平台）转成 JPEG 并缓存。
-- **备用片源（`sdk/hghub/`）**：一份不依赖第三方包的客户端，见 [`sdk/hghub/README.md`](sdk/hghub/README.md)。它按 [Minireel/HGhub](https://github.com/Minireel/HGhub) 的做法对接「单一信封接口」：站点把全部 `/api/**` 收敛成一个 `POST /api/edge/request`，客户端只往里填 `path`——不签名、不登录、也不建任何设备档案。默认片源仍是红果，`source: hghub` 才切过去。
+- **备用片源（`sdk/hghub/`）**：一份不依赖第三方包的客户端，见 [`sdk/hghub/README.md`](https://github.com/sssdex/dsh-hongguo/blob/main/sdk/hghub/README.md)。它按 [Minireel/HGhub](https://github.com/Minireel/HGhub) 的做法对接「单一信封接口」：站点把全部 `/api/**` 收敛成一个 `POST /api/edge/request`，客户端只往里填 `path`——不签名、不登录、也不建任何设备档案。默认片源仍是红果，`source: hghub` 才切过去。
 - **Client 半（`client.js`）**：注册侧边栏标签页类型 `hongguo`、侧栏底部按钮、`conversation.input.dock` 里的收工自动暂停、弹幕引擎与设置面板、列表页的推荐/热播/分类切换与筛选芯片，以及把播放交给浏览器的 ↗ 按钮。
 - **播放页（`standalone/`）**：一个不依赖 DSH React 运行时的页面（`index.html` + `app.js` + `app.css`），只调用上面那些同源路由；播放位置与音量写在与边栏相同的 localStorage 记录里，两边互通。
 
@@ -190,7 +199,7 @@ Host 会先请求一次推荐页把设备注册出来。
 
 ## 许可与致谢
 
-[MIT](LICENSE) —— 上游版权归 Frost Ming，本仓库的改动同样以 MIT 发布。
+[MIT](https://github.com/sssdex/dsh-hongguo/blob/main/LICENSE) —— 上游版权归 Frost Ming，本仓库的改动同样以 MIT 发布。
 
 - 上游：[frostming/dsh-hongguo](https://github.com/frostming/dsh-hongguo)
 - SDK：[beilunyang/openhongguo](https://github.com/beilunyang/openhongguo)（Apache-2.0；`sdk/openhongguo/` 为本地构建，来源见 `sdk/openhongguo/UPSTREAM`）

@@ -1,5 +1,5 @@
 LOCAL BUILD: openhongguo main @ cac5dbc ("release: v0.4.1", 2026-11-24), built 2026-11-26.
-Built from D:\DeepSeek-Workspace\openhongguo-build with the repo's own
+Built from D:\DeepSeek-Workspace\openhongguo-src with the repo's own
 bindings/node/scripts/build.mjs, Go 1.27.4 (D:\Programs\go), GOPROXY=https://goproxy.cn,direct.
 
 Why: since 2026-11-23 the service answers playback requests that lack the x-medusa

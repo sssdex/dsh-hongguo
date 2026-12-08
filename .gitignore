@@ -15,3 +15,7 @@ sdk/openhongguo.UPSTREAM-0.2.0.bak/
 anonymous.json
 account.json
 media/
+
+# npm 发布产物与本次改动的备份
+*.tgz
+.bak-npmpub-*/

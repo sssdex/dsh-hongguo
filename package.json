@@ -1,10 +1,10 @@
 {
-  "name": "dsh-hongguo",
-  "version": "1.2.7-local.noprompt.1",
-  "private": true,
+  "name": "@jiyicell/dsh-hongguo",
+  "version": "1.3.0",
   "type": "module",
   "description": "摸鱼短剧：右侧边栏短剧播放器，Agent 收工时自动暂停（基于 openhongguo），带弹幕、分类与热播榜、账号登录与云端收藏",
   "license": "MIT",
+  "author": "sssdex",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/sssdex/dsh-hongguo.git"
@@ -34,14 +34,39 @@
     "index.js",
     "client.js",
     "cordis.patch.yml",
-    "vendor/",
+    "vendor/dash.all.min.mjs",
+    "vendor/hls.light.min.js",
+    "vendor/mpegts.js",
+    "vendor/HarmonyOS_Sans_SC_Regular.ttf",
+    "vendor/LXGWWenKai-Regular.ttf",
+    "vendor/SourceHanSansSC-Regular.otf",
+    "vendor/SourceHanSerifSC-Regular.otf",
+    "vendor/LICENSE-*.txt",
+    "vendor/LICENSE-dashjs.md",
     "standalone/",
-    "sdk/",
+    "sdk/openhongguo/index.js",
+    "sdk/openhongguo/index.d.ts",
+    "sdk/openhongguo/types.d.ts",
+    "sdk/openhongguo/package.json",
+    "sdk/openhongguo/README.md",
+    "sdk/openhongguo/LICENSE",
+    "sdk/openhongguo/GO_LICENSE",
+    "sdk/openhongguo/UPSTREAM",
+    "sdk/openhongguo/dist/openhongguo.wasm",
+    "sdk/openhongguo/dist/wasm_exec.js",
+    "sdk/hghub/index.js",
+    "sdk/hghub/cli.js",
+    "sdk/hghub/package.json",
+    "sdk/hghub/README.md",
     "locale/*.json",
     "icon.svg",
+    "screenshots.json",
     "README.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

@@ -1,6 +1,10 @@
+# The row id stays `hongguo`: it is the settings namespace and the profile
+# override key, so renaming it would orphan existing installs. Only `name` —
+# the package resolved through the profile's node_modules — carries the npm
+# scope.
 - insert:
     - id: hongguo
-      name: dsh-hongguo
+      name: "@jiyicell/dsh-hongguo"
       config:
         panelWidth: 480
         source: hongguo
