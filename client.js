@@ -9,7 +9,7 @@
  * serves.
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-hongguo',
+  id: '@jiyicell/dsh-hongguo',
   factory(require) {
     const React = require('react')
     const h = React.createElement
