@@ -12,6 +12,23 @@
  */
 
 const API = '/api/hongguo'
+/**
+ * Whether this document can play anything.
+ *
+ * Since DSH 0.3.0 a Web route requires an authenticated Peer by default. The
+ * Host only ever opens this window in the user's own browser (`/open` runs
+ * `cmd /c start`), which carries no DSH cookie, so the routes that decrypt and
+ * stream — `/play`, `/media`, `/stream`, `/hghub-manifest` — answer 401 here.
+ * Browsing metadata (`/feed`, `/search`, `/series`) is explicitly anonymous, so
+ * the window still works as a browser; playback belongs to the Sidebar tab,
+ * which talks to the same routes from inside the authenticated shell.
+ */
+const CAN_PLAY = false
+/**
+ * The one sentence the window shows when playback is attempted: it names the
+ * place that does work rather than blaming the network.
+ */
+const PLAY_BLOCKED_HINT = '独立窗口不能播放：DSH 的播放接口需要登录态，请回到侧栏内播放'
 /** Same record the Sidebar player writes, so both halves see one history. */
 const HISTORY_KEY = 'dsh-hongguo.watch-history.v1'
 const STORE_KEY = `${HISTORY_KEY}.hongguo`
@@ -308,6 +325,14 @@ function takePrefetched(episodeId) {
 /** Play one episode, resuming where the record or the caller says. */
 async function play(episode, at, definition) {
   if (!episode?.id) return
+  // Playback needs the authenticated routes; say so instead of showing a
+  // request failure the user cannot act on.
+  if (!CAN_PLAY) {
+    state.current = episode
+    state.error = PLAY_BLOCKED_HINT
+    render()
+    return
+  }
   state.current = episode
   state.error = undefined
   const startAt = Number.isFinite(at) && at > 0 ? at : progressOf(state.series?.id, episode.id) ?? 0
@@ -447,7 +472,7 @@ function renderList() {
       onclick: () => openSeries({ id: item.id, title: item.title }),
     }, coverNode(item), h('div', { class: 'hg-card-title', text: item.title ?? item.id })))))
   }
-  body.append(h('div', { class: 'hg-foot', text: 'Agent 停下时自动暂停播放' }))
+  body.append(h('div', { class: 'hg-foot', text: CAN_PLAY ? 'Agent 停下时自动暂停播放' : '独立窗口只用来浏览：播放请回到侧栏' }))
   app.replaceChildren(head, body)
 }
 
@@ -490,18 +515,22 @@ function renderSeries() {
         },
       }, `${at * CHUNK + 1}-${Math.min((at + 1) * CHUNK, state.episodes.length)}`))))
     }
+    // Episodes stay listed — the window is a browser, so seeing what exists is
+    // still useful — but disabled, so a click cannot look like a broken player.
     body.append(h('div', { class: 'hg-episodes' }, ...state.episodes
       .slice(state.chunk * CHUNK, (state.chunk + 1) * CHUNK)
       .map((episode) => h('button', {
         class: 'hg-ep',
         type: 'button',
+        disabled: !CAN_PLAY,
+        title: CAN_PLAY ? undefined : PLAY_BLOCKED_HINT,
         'aria-current': String(episode.id === state.current?.id),
         onclick: () => play(episode),
       }, String(episode.number ?? '·')))))
   } else if (!state.error) {
     body.append(h('div', { class: 'hg-muted', text: '加载中…' }))
   }
-  body.append(h('div', { class: 'hg-foot', text: '独立窗口：切换对话、切换侧栏布局都不会中断这一集' }))
+  body.append(h('div', { class: 'hg-foot', text: CAN_PLAY ? '独立窗口：切换对话、切换侧栏布局都不会中断这一集' : '独立窗口只用来浏览：播放请回到侧栏' }))
   app.replaceChildren(renderHeader(), body)
 }
 
@@ -552,7 +581,7 @@ async function openSeries(item, options) {
       return
     }
     render()
-    if (!autoPlay) return
+    if (!autoPlay || !CAN_PLAY) return
     const record = readHistory().series?.[item.id]
     const resume = record?.episodeId ? state.episodes.find((episode) => episode.id === record.episodeId) : undefined
     if (resume) play(resume, record.position)
@@ -625,7 +654,13 @@ async function turnPage() {
 
 // ---- agent state: pause when the task finishes -------------------------
 
+/**
+ * The only consumer of `/running`, which stays authenticated: polling it from
+ * this window would be a 401 every `TICK` for a pause this document can no
+ * longer act on. Playback — and therefore the auto-pause — lives in the Sidebar.
+ */
 async function pollRunning() {
+  if (!CAN_PLAY) return
   try {
     const data = await api('/running')
     const running = data.running === true
@@ -662,8 +697,10 @@ function boot() {
     if (last?.seriesId) openSeries({ id: last.seriesId, title: last.title })
     else refreshList()
   }
-  pollRunning()
-  setInterval(pollRunning, TICK)
+  if (CAN_PLAY) {
+    pollRunning()
+    setInterval(pollRunning, TICK)
+  }
 }
 
 boot()

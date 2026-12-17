@@ -37,3 +37,17 @@ bookshelf/video/{list,info,update}/v1/, /reading/bookapi/multi-detail/v1/,
 Protocol shapes ported from the local Android app's com.hongguo.account.protocol
 (GPL-3.0 reference only; the Go implementation is original and stays Apache-2.0).
 Old dist backups: dist/openhongguo.wasm.bak-account-20261202-133648
+
+LOCAL PLAYBACK FIX (2026-12-17 10:52, dsh-hongguo installed copy):
+The old POST /novel/player/multi_video_model/player/v1 and legacy
+/novel/player/video_model/v1/ both now answer HTTP 200 with an empty body.
+ResolvePlayback now prefers GET https://{host}/reading/bookapi/video_tab/multi_video_model/v1/
+(V5-preload signature, 5 hosts) and parses data.video_model_data[episode].video_model
+(object, JSON string or standard Base64); the old POST routes remain as fallback.
+Source edits live in D:\DeepSeek-Workspace\openhongguo-src (internal/protocol/
+playback_v5.go, parse.go, sign/preload_v5.go, sign/preload_v5_test.go, sdk/media.go),
+rebuilt with Go 1.27.4 -> dist/openhongguo.wasm 8,952,186 bytes
+sha256 CDE740B7CE682C1293C9AA858779BD86B473EE98C0024A7862C2A41DF9D46A8F.
+Rollback: copy dist/openhongguo.wasm.bak-pre-v5get-20261217-103211 back to
+dist/openhongguo.wasm. Pre-change source copies are in
+D:\DeepSeek-Workspace\_bak-hongguo-v5get-20261217-103211.

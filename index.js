@@ -102,6 +102,62 @@ const WINDOW_FILES = new Map([
  * interpolated into a URL the Host builds itself, never passed through whole.
  */
 const WINDOW_ID = /^[A-Za-z0-9_-]{1,40}$/
+/**
+ * The data routes a player window may read without a Peer.
+ *
+ * The window opens in the user's own browser (`/open` spawns `cmd /c start`),
+ * so it carries no DSH cookie and cannot authenticate: since DSH 0.3.0 a route
+ * defaults to `auth: 'required'`, which answered every one of its requests with
+ * 401. Browsing is what the window is for, so the routes that only *read*
+ * published metadata stay anonymous. Everything that decrypts, proxies,
+ * mutates account state, or reports on the Host stays authenticated — see
+ * `WINDOW_AUTHENTICATED_ROUTES` for why each one is excluded.
+ */
+const WINDOW_ANONYMOUS_ROUTES = new Set(['/feed', '/search', '/series'])
+/**
+ * Routes under `ROUTE_PREFIX` that must keep requiring a Peer, spelled out so
+ * the exclusion is deliberate rather than an accident of the whitelist above.
+ *
+ * `/play` is here on purpose even though it only reads: every source it returns
+ * points at `/media` or `/stream` (both authenticated), so anonymous `/play`
+ * buys the window no playback — it would only hand out the signed CDN URLs it
+ * wraps and start a Host-side decrypt for any caller. `/media` returns a fully
+ * decrypted MP4: anonymous would make every episode enumerable and
+ * downloadable. `/stream` and `/hghub-manifest` are host-allowlisted proxies:
+ * anonymous turns them into a bandwidth-abusing open proxy. `/running` reports
+ * whether the user's Agent is working and how many sessions run. `/config`
+ * returns the local profile path. The rest (`/account`, `/favorites`,
+ * `/history`, `/favorite`, `/logout`, `/login/*`, `/open`, `/danmaku`,
+ * `/filters`, `/browse`, `/rank`, `/playlist`) either touch credentials or
+ * exist only for the Sidebar half.
+ */
+const WINDOW_AUTHENTICATED_ROUTES = new Set([
+  '/play', '/media', '/stream', '/playlist', '/hghub-manifest', '/running', '/config',
+  '/account', '/login/send', '/login/verify', '/logout',
+  '/favorites', '/history', '/favorite', '/open', '/danmaku',
+  '/filters', '/browse', '/rank',
+])
+
+/**
+ * Admission rule for the `ROUTE_PREFIX` route, as a per-request selector.
+ *
+ * The Web server evaluates it on every request (`authPolicy` in
+ * `dsh-host-webserver`), so one registered prefix can mix anonymous and
+ * authenticated sub-routes. Only `WINDOW_ANONYMOUS_ROUTES` reads are anonymous,
+ * and only for GET/HEAD: the standalone window is a reader, so a mutation still
+ * needs a Peer. `WINDOW_AUTHENTICATED_ROUTES` is checked first and wins, so a
+ * future addition to the anonymous set cannot silently open a sensitive route.
+ *
+ * The other three routes (`/vendor`, `/cover`, `/window`) are longer prefixes
+ * and match on their own, so this selector never sees their paths.
+ */
+function routeAuth(request) {
+  const method = request.method ?? 'GET'
+  if (method !== 'GET' && method !== 'HEAD') return 'required'
+  const path = request.url.pathname.slice(ROUTE_PREFIX.length) || '/'
+  if (WINDOW_AUTHENTICATED_ROUTES.has(path)) return 'required'
+  return WINDOW_ANONYMOUS_ROUTES.has(path) ? 'anonymous' : 'required'
+}
 /** Stream kinds in preference order, by the SDK's own `hls`/`dash` flags. */
 const STREAM_PREFERENCE = ['hls', 'dash', 'file']
 /**
@@ -2205,13 +2261,24 @@ export function apply(ctx, config = {}) {
     // One effect owns every route, so unloading the plugin frees them together.
     const dispose = ctx.effect(
       () => {
+        // Since DSH 0.3.0 a route defaults to `auth: 'required'`, which the
+        // standalone window cannot satisfy: `/open` starts the user's own
+        // browser, which carries no DSH cookie. Each route therefore states its
+        // policy, and the router matches the longest prefix first, so these four
+        // never fall through to one another.
         const stops = [
-          web.webServer.register({ kind: 'prefix', path: ROUTE_PREFIX, handler: data }),
-          web.webServer.register({ kind: 'prefix', path: VENDOR_PREFIX, handler: vendor }),
-          web.webServer.register({ kind: 'prefix', path: COVER_PREFIX, handler: cover }),
+          // Data routes: browsing is anonymous, decryption and account state
+          // stay behind a Peer. The selector decides per request.
+          web.webServer.register({ kind: 'prefix', path: ROUTE_PREFIX, handler: data, auth: routeAuth }),
+          // Player libraries the window imports; static package files.
+          web.webServer.register({ kind: 'prefix', path: VENDOR_PREFIX, handler: vendor, auth: 'anonymous' }),
+          // Poster proxy: restricted to the platform's own image hosts, so it
+          // can only ever fetch a cover.
+          web.webServer.register({ kind: 'prefix', path: COVER_PREFIX, handler: cover, auth: 'anonymous' }),
+          // The window's own three files — the reason it can load at all.
           // Before the API prefix in intent, though the router prefers the
           // longest match: `/api/hongguo/window` is its own document.
-          web.webServer.register({ kind: 'prefix', path: WINDOW_PREFIX, handler: windowed }),
+          web.webServer.register({ kind: 'prefix', path: WINDOW_PREFIX, handler: windowed, auth: 'anonymous' }),
         ]
         return () => stops.forEach((stop) => stop())
       },
