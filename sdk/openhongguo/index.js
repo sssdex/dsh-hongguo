@@ -111,12 +111,35 @@ export function memoryProfileStore() {
  * nodeTransport 用 node:http/https 发送请求。
  * 响应体保持原样，不自动解压：SDK 会按 Content-Encoding 自己处理。
  */
-export function nodeTransport({ timeoutMs = 30_000 } = {}) {
-  return (req) =>
+// 地址族不可用时的错误码：强制 IPv4 失败后退回系统默认解析（例如纯 IPv6 网络）。
+const ADDRESS_FAMILY_ERRORS = new Set([
+  'ENETUNREACH', 'EHOSTUNREACH', 'EADDRNOTAVAIL', 'EAFNOSUPPORT', 'EAI_AGAIN', 'ENOTFOUND',
+]);
+
+/**
+ * nodeTransport 用 node:http/https 发送请求。
+ * 响应体保持原样，不自动解压：SDK 会按 Content-Encoding 自己处理。
+ *
+ * 上游在弱网下会把一个 1 MB 的响应拖到 40 秒以上，而 socket 的 timeout 只统计
+ * 没有数据的时间，慢速滴流永远不触发。这里给每次尝试加一个总时限 deadlineMs，
+ * 到点直接断开，让 SDK 的退避重试换一条新连接。连接池保持长连接：冷连接首次
+ * 下载慢，热连接通常 1 秒左右就能返回。
+ */
+export function nodeTransport({ timeoutMs = 30_000, deadlineMs = timeoutMs, family, keepAlive = true } = {}) {
+  const agents = keepAlive
+    ? {
+        'http:': new http.Agent({ keepAlive: true, keepAliveTimeout: 120_000, maxSockets: 8 }),
+        'https:': new https.Agent({ keepAlive: true, keepAliveTimeout: 120_000, maxSockets: 8 }),
+      }
+    : undefined;
+  const send = (req, requestedFamily) =>
     new Promise((resolve, reject) => {
       const url = new URL(req.url);
       const mod = url.protocol === 'http:' ? http : https;
-      const r = mod.request(url, { method: req.method || 'GET', headers: req.headers, timeout: timeoutMs }, (res) => {
+      const options = { method: req.method || 'GET', headers: req.headers, timeout: timeoutMs };
+      if (agents) options.agent = agents[url.protocol];
+      if (requestedFamily) options.family = requestedFamily;
+      const r = mod.request(url, options, (res) => {
         const chunks = [];
         let size = 0;
         res.on('data', (c) => {
@@ -140,11 +163,24 @@ export function nodeTransport({ timeoutMs = 30_000 } = {}) {
           resolve({ status: res.statusCode, headers, cookies, body: new Uint8Array(Buffer.concat(chunks)) });
         });
       });
-      r.on('timeout', () => r.destroy(new Error('request timed out')));
+      const timer = setTimeout(() => {
+        r.destroy(Object.assign(new Error('request timed out'), { code: 'ETIMEDOUT' }));
+      }, deadlineMs);
+      r.on('close', () => clearTimeout(timer));
+      r.on('timeout', () => r.destroy(Object.assign(new Error('request timed out'), { code: 'ETIMEDOUT' })));
       r.on('error', reject);
       if (req.body && req.body.length > 0) r.write(Buffer.from(req.body));
       r.end();
     });
+  if (!family) return (req) => send(req, undefined);
+  return async (req) => {
+    try {
+      return await send(req, family);
+    } catch (error) {
+      if (ADDRESS_FAMILY_ERRORS.has(error?.code)) return send(req, undefined);
+      throw error;
+    }
+  };
 }
 
 function toError(e) {

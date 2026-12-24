@@ -169,6 +169,12 @@ const STREAM_PREFERENCE = ['hls', 'dash', 'file']
 const DANMAKU_WINDOW_MS = 64_000
 const DANMAKU_CACHE_MAX = 600
 const DANMAKU_CACHE_TTL_MS = 30 * 60_000
+/**
+ * Route budgets. The drama page reads a ~1 MB upstream payload that can take
+ * 40 s+ on a degraded link, so it gets a longer budget than the other routes.
+ */
+const ROUTE_TIMEOUT_MS = 45_000
+const SERIES_TIMEOUT_MS = 130_000
 
 /** Convert one image with macOS `sips` (HEIC is what the CDN publishes). */
 const sips = promisify(execFile).bind(null, 'sips')
@@ -250,6 +256,18 @@ export function apply(ctx, config = {}) {
   let feedDone = false
   let feedGrowPromise
 
+  // Recently loaded drama pages, keyed by series id. Reopening a drama (or
+  // retrying after a hiccup) answers from memory instead of asking upstream
+  // again; a stale entry is still served when the source cannot be reached.
+  const seriesCache = new Map()
+  const SERIES_CACHE_TTL = 5 * 60_000
+  const SERIES_CACHE_MAX = 40
+  function rememberSeries(id, value) {
+    seriesCache.delete(id)
+    seriesCache.set(id, { at: Date.now(), value })
+    while (seriesCache.size > SERIES_CACHE_MAX) seriesCache.delete(seriesCache.keys().next().value)
+  }
+
   const logger = ctx.logger ?? { info() {}, warn() {}, error() {} }
   const VENDOR_DIR = join(dirname(fileURLToPath(import.meta.url)), 'vendor')
   const coverDir = join(dataDir, 'covers')
@@ -264,6 +282,13 @@ export function apply(ctx, config = {}) {
       .then(() =>
         createClient({
           profile: fileProfileStore(profilePath),
+          // A weak upstream link can trickle a ~1 MB drama payload for 40 s+.
+          // Give each attempt a hard total deadline (an idle socket still
+          // fails at 20 s), keep the TCP connection warm between requests, and
+          // prefer IPv4: this host's IPv6 path to the API has been far slower.
+          timeoutMs: 20_000,
+          deadlineMs: 60_000,
+          family: 4,
           retryAttempts: 2,
           log: (line) => logger.info?.(`[hongguo] ${line}`),
         }),
@@ -1508,13 +1533,13 @@ export function apply(ctx, config = {}) {
       response.setHeader('cache-control', 'no-store')
       response.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body))
     }
-    const json = async (fn) => {
+    const json = async (fn, timeoutMs = ROUTE_TIMEOUT_MS) => {
       try {
         // Bound every data route so a slow upstream never pins the request.
         const work = Promise.resolve().then(fn)
         const timer = ctx.get('timer')
         const limit = timer
-          ? Promise.race([work, timer.timeout(45_000).then(() => Promise.reject(Object.assign(new Error('上游响应超时'), { code: 'TIMEOUT' })))])
+          ? Promise.race([work, timer.timeout(timeoutMs).then(() => Promise.reject(Object.assign(new Error('上游响应超时'), { code: 'TIMEOUT' })))])
           : work
         send(200, await limit)
       } catch (error) {
@@ -1992,20 +2017,37 @@ export function apply(ctx, config = {}) {
             })),
           }
         }
-        const sdk = await client()
-        const series = await sdk.getSeries(id).catch(() => undefined)
-        const episodes = await sdk.listEpisodes(id)
-        return {
-          series: series ?? games.find((item) => item.id === id) ?? { id },
-          episodes: (episodes.items ?? []).map((episode) => ({
-            id: episode.id,
-            number: episode.number,
-            title: episode.title,
-            cover: episode.cover_url,
-            playable: episode.playable !== false,
-          })),
+        const cached = seriesCache.get(id)
+        if (cached && Date.now() - cached.at < SERIES_CACHE_TTL) return cached.value
+        try {
+          const sdk = await client()
+          const known = games.find((item) => item.id === id)
+          // Both getSeries and listEpisodes read the same video_detail payload.
+          // A feed row already carries everything the page shows, so only ids
+          // from outside the feed need the separate detail read; when it is
+          // needed it runs alongside the episode read instead of before it.
+          const [series, episodes] = await Promise.all([
+            known?.title ? Promise.resolve(known) : sdk.getSeries(id).catch(() => undefined),
+            sdk.listEpisodes(id),
+          ])
+          const value = {
+            series: series ?? known ?? { id },
+            episodes: (episodes.items ?? []).map((episode) => ({
+              id: episode.id,
+              number: episode.number,
+              title: episode.title,
+              cover: episode.cover_url,
+              playable: episode.playable !== false,
+            })),
+          }
+          if (value.episodes.length > 0) rememberSeries(id, value)
+          return value
+        } catch (error) {
+          // The source hiccuped but a recent copy still lets the user watch.
+          if (cached) return cached.value
+          throw error
         }
-      })
+      }, SERIES_TIMEOUT_MS)
     }
 
     if (path === '/play') {
